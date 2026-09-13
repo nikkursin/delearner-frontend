@@ -70,6 +70,7 @@ if(TARGET TestAuthSessionStore)
 endif()
 set(DELEARNER_CONTRACT_VALIDATOR "${DELEARNER_ROOT_DIR}/contracts/validate_contract_fixtures.py")
 set(DELEARNER_CONTRACT_FIXTURE_DIR "${DELEARNER_ROOT_DIR}/contracts/fixtures/v1")
+set(DELEARNER_V2_WORD_GROUP_FIXTURE_DIR "${DELEARNER_ROOT_DIR}/contracts/fixtures/v2")
 
 if(PYTHON3_EXECUTABLE AND EXISTS "${DELEARNER_CONTRACT_VALIDATOR}" AND IS_DIRECTORY "${DELEARNER_CONTRACT_FIXTURE_DIR}")
     add_test(
@@ -79,4 +80,15 @@ if(PYTHON3_EXECUTABLE AND EXISTS "${DELEARNER_CONTRACT_VALIDATOR}" AND IS_DIRECT
     )
 else()
     message(WARNING "Root contract fixture validator is unavailable; TestContractFixtures was not registered.")
+endif()
+
+if(PYTHON3_EXECUTABLE AND EXISTS "${DELEARNER_CONTRACT_VALIDATOR}" AND IS_DIRECTORY "${DELEARNER_V2_WORD_GROUP_FIXTURE_DIR}")
+    add_test(
+        NAME TestV2WordGroupContractFixtures
+        COMMAND "${PYTHON3_EXECUTABLE}" "${DELEARNER_CONTRACT_VALIDATOR}"
+                --fixture-dir "${DELEARNER_V2_WORD_GROUP_FIXTURE_DIR}"
+                --fixture-files word-and-group-events.json
+    )
+else()
+    message(WARNING "Root contract 2.0 Word/Group fixture is unavailable; TestV2WordGroupContractFixtures was not registered.")
 endif()
