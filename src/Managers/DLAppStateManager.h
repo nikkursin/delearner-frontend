@@ -19,6 +19,7 @@ class DLAppStateManager : public QObject
 
     Q_PROPERTY(DLScreen currentScreen READ currentScreen NOTIFY currentScreenChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+    Q_PROPERTY(QString selectedGroupId READ selectedGroupId NOTIFY selectedGroupIdChanged)
     Q_PROPERTY(QString selectedWordId READ selectedWordId NOTIFY selectedWordIdChanged)
     Q_PROPERTY(QString authState READ authState NOTIFY authStateChanged)
     Q_PROPERTY(bool authBusy READ authBusy NOTIFY authBusyChanged)
@@ -54,6 +55,7 @@ public:
     DLScreen currentScreen() const;
     QString lastError() const;
     QString selectedWordId() const;
+    QString selectedGroupId() const;
     QString authState() const;
     bool authBusy() const;
     QString syncStatus() const;
@@ -66,7 +68,7 @@ public:
     Q_INVOKABLE void goWordDetails();
     Q_INVOKABLE void goAddEditWordPage();
     Q_INVOKABLE void goGroupsPage();
-    Q_INVOKABLE void goGroupEditPage();
+    Q_INVOKABLE void goGroupEditPage(const QString& syncId = QString());
     Q_INVOKABLE void goQuizHomePage();
     Q_INVOKABLE void goQuizSetupPage(const QString& quizType = QString());
     Q_INVOKABLE void goTranslationQuizSessionPage();
@@ -80,8 +82,10 @@ public:
     Q_INVOKABLE void setNetworkAvailable(bool available);
 
     Q_INVOKABLE QVariantList availableGroups();
-    Q_INVOKABLE QString createGroup(const QString& name, const QString& colorHex = QStringLiteral("#337fe6"));
-    Q_INVOKABLE bool updateGroup(const QString& syncId, const QString& name, const QString& colorHex = QStringLiteral("#337fe6"));
+    Q_INVOKABLE QString createGroup(const QString& name, const QString& colorHex = QStringLiteral("#337fe6"),
+                                    const QString& iconKey = QStringLiteral("default"));
+    Q_INVOKABLE bool updateGroup(const QString& syncId, const QString& name, const QString& colorHex = QStringLiteral("#337fe6"),
+                                    const QString& iconKey = QStringLiteral("default"));
     Q_INVOKABLE bool deleteGroup(const QString& syncId);
     Q_INVOKABLE QVariantList loadWords(const QString& sortMode = QStringLiteral("newest"), const QString& groupSyncId = QString());
     Q_INVOKABLE QVariantList searchWords(const QString& query, const QString& sortMode = QStringLiteral("newest"), const QString& groupSyncId = QString());
@@ -127,6 +131,7 @@ signals:
     void currentScreenChanged();
     void lastErrorChanged();
     void selectedWordIdChanged();
+    void selectedGroupIdChanged();
     void authStateChanged();
     void authBusyChanged();
     void wordsChanged();
@@ -151,6 +156,7 @@ private:
     QString m_lastError;
     QString m_databasePath;
     QString m_selectedWordId;
+    QString m_selectedGroupId;
     QString m_authState;
     bool m_authBusy = false;
     bool m_applicationActive = true;

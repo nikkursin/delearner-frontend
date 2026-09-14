@@ -253,7 +253,14 @@ void DLAppStateManager::goAddEditWordPage()
 }
 
 void DLAppStateManager::goGroupsPage() { navigateTo(GroupsPage); }
-void DLAppStateManager::goGroupEditPage() { navigateTo(GroupEditPage); }
+QString DLAppStateManager::selectedGroupId() const { return m_selectedGroupId; }
+
+void DLAppStateManager::goGroupEditPage(const QString& syncId)
+{
+    m_selectedGroupId = syncId;
+    emit selectedGroupIdChanged();
+    navigateTo(GroupEditPage);
+}
 void DLAppStateManager::goQuizHomePage() { navigateTo(QuizHomePage); }
 
 void DLAppStateManager::goQuizSetupPage(const QString& quizType)
@@ -356,9 +363,9 @@ QVariantList DLAppStateManager::availableGroups()
     return groups;
 }
 
-QString DLAppStateManager::createGroup(const QString& name, const QString& colorHex)
+QString DLAppStateManager::createGroup(const QString& name, const QString& colorHex, const QString& iconKey)
 {
-    const QString newId = m_groupService->createGroup(name, colorHex);
+    const QString newId = m_groupService->createGroup(name, colorHex, iconKey);
     setLastError(m_groupService->lastError());
     if (!newId.isEmpty()) {
         emit groupsChanged();
@@ -368,9 +375,9 @@ QString DLAppStateManager::createGroup(const QString& name, const QString& color
     return newId;
 }
 
-bool DLAppStateManager::updateGroup(const QString& syncId, const QString& name, const QString& colorHex)
+bool DLAppStateManager::updateGroup(const QString& syncId, const QString& name, const QString& colorHex, const QString& iconKey)
 {
-    const bool success = m_groupService->updateGroup(syncId, name, colorHex);
+    const bool success = m_groupService->updateGroup(syncId, name, colorHex, iconKey);
     setLastError(m_groupService->lastError());
     if (success) {
         emit groupsChanged();

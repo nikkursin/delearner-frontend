@@ -153,7 +153,7 @@ App {
               id: groupEditPage
 
               DLGroupEditPage {
-
+                  groupId: appStateManager.selectedGroupId
               }
        }
 

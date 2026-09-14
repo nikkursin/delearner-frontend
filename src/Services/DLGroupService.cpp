@@ -11,7 +11,10 @@ DLGroupService::DLGroupService(DLDatabaseManager& database)
 QVariantList DLGroupService::availableGroups()
 {
     m_lastError.clear();
-    return m_database.fetchAllGroups();
+    m_database.setLastError({});
+    const QVariantList groups = m_database.fetchAllGroups();
+    m_lastError = m_database.lastError();
+    return groups;
 }
 
 QString DLGroupService::createGroup(const QString& name, const QString& colorHex, const QString& iconKey)

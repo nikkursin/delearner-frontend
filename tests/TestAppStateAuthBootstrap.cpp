@@ -46,6 +46,8 @@ private slots:
     void manualDiagnosticSyncUsesExistingCoordinator();
     void offlineManualSyncDoesNotBypassNetworkRestoration();
     void repeatedManualDiagnosticTriggersCoalesceOneFollowUpSync();
+    void groupEditorPersistsMetadataAndPreservesWordsOnDelete();
+    void groupLoadFailureIsNotReportedAsEmptySuccess();
     void internalExportReplaceRestoresDatabaseState();
     void internalExportMergeRetainsVocabularyRelationships();
     void internalImportRejectsMissingAndSameDatabaseWithoutChanges();
@@ -1054,6 +1056,68 @@ void TestAppStateAuthBootstrap::internalImportRejectsMissingAndSameDatabaseWitho
     QVERIFY(!manager.exportDatabase(QString()));
     QVERIFY(!manager.lastError().isEmpty());
     QCOMPARE(internalDatabaseSnapshot(), expected);
+}
+
+void TestAppStateAuthBootstrap::groupEditorPersistsMetadataAndPreservesWordsOnDelete()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("groups.sqlite"));
+    QVERIFY(createExistingLocalDatabase(path));
+    DLAuthSessionStore store(path + QStringLiteral(".auth.json"));
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(path);
+    auto& database = DLDatabaseManager::instance();
+    const QString first = manager.createGroup(" Travel ", "#80b208", "travel");
+    const QString second = manager.createGroup("Home", "#999999", "home");
+    QVERIFY(!first.isEmpty());
+    QVERIFY(!second.isEmpty());
+    manager.goGroupEditPage(first);
+    QCOMPARE(manager.selectedGroupId(), first);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::GroupEditPage);
+    QCOMPARE(database.fetchGroupById(first).value("icon_key").toString(), QString("travel"));
+    QVERIFY(manager.updateGroup(first, " Daily ", "#123456", "notebook"));
+    const auto group = database.fetchGroupById(first);
+    QCOMPARE(group.value("name").toString(), QString("Daily"));
+    QCOMPARE(group.value("color_hex").toString(), QString("#123456"));
+    QCOMPARE(group.value("icon_key").toString(), QString("notebook"));
+    const QString word = manager.createWord({{"german_word", "Haus"}, {"native_translation", "house"},
+        {"part_of_speech", "noun"}, {"article", "das"}, {"group_ids", QStringList{first, second}}});
+    QVERIFY2(!word.isEmpty(), qPrintable(manager.lastError()));
+    const auto events = database.selectRows(QStringLiteral("SELECT payload_json FROM sync_outbox_events WHERE entity_type = 'group';"));
+    bool foundIconEvent = false;
+    for (const auto& value : events) {
+        const auto event = value.toMap();
+        const auto payload = QJsonDocument::fromJson(event.value("payload_json").toString().toUtf8()).object();
+        if (payload.value("icon_key").toString() == "notebook") foundIconEvent = true;
+    }
+    QVERIFY(foundIconEvent);
+    QVERIFY(manager.deleteGroup(first));
+    const auto savedWord = manager.wordById(word);
+    QVERIFY(!savedWord.isEmpty());
+    QCOMPARE(savedWord.value("group_ids").toStringList(), QStringList{second});
+    manager.goGroupEditPage();
+    QVERIFY(manager.selectedGroupId().isEmpty());
+}
+
+void TestAppStateAuthBootstrap::groupLoadFailureIsNotReportedAsEmptySuccess()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("groups.sqlite"));
+    QVERIFY(createExistingLocalDatabase(path));
+    DLAuthSessionStore store(path + QStringLiteral(".auth.json"));
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(path);
+    auto& database = DLDatabaseManager::instance();
+    database.closeDatabase();
+    QVERIFY(manager.availableGroups().isEmpty());
+    QVERIFY(!manager.lastError().isEmpty());
+    QVERIFY(database.openDatabase(path));
+    QVERIFY(manager.availableGroups().isEmpty());
+    QVERIFY(manager.lastError().isEmpty());
 }
 
 QTEST_MAIN(TestAppStateAuthBootstrap)
