@@ -104,7 +104,7 @@ endif()
 # These components use standard Qt Quick controls and can be exercised without Felgo.
 find_program(DELEARNER_QMLTESTRUNNER qmltestrunner HINTS "${QT6_INSTALL_PREFIX}/bin")
 if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
-    foreach(component IN ITEMS Onboarding SyncStatus AuthSyncPresentation)
+    foreach(component IN ITEMS Onboarding SyncStatus AuthSyncPresentation WordEditor)
         add_test(NAME Test${component}Ui
             COMMAND "${DELEARNER_QMLTESTRUNNER}" -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_${component}.qml"
                     -platform offscreen)

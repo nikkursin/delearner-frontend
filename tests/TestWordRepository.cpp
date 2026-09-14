@@ -8,6 +8,7 @@
 #include <QUuid>
 
 #include "DLTestSupport.h"
+#include "Services/DLWordService.h"
 #include "Managers/DLDatabaseManager.h"
 #include "Models/DLWord.h"
 #include "Models/DLWordGroup.h"
@@ -42,6 +43,7 @@ private slots:
     void updatingMembershipsWritesFullCurrentState();
     void deletingOneGroupPreservesWordAndOtherMemberships();
     void newFieldsRoundTripWithoutLoss();
+    void editorPayloadRoundTripsThroughService();
 
 private:
     QString m_dbPath;
@@ -429,6 +431,52 @@ void TestWordRepository::newFieldsRoundTripWithoutLoss()
     QCOMPARE(stored.verbForms.praesensThirdPersonForm, value.verbForms.praesensThirdPersonForm);
     QCOMPARE(stored.verbForms.praeteritumForm, value.verbForms.praeteritumForm);
     QCOMPARE(stored.verbForms.partizipIIForm, value.verbForms.partizipIIForm);
+}
+
+void TestWordRepository::editorPayloadRoundTripsThroughService()
+{
+    auto& database = DLDatabaseManager::instance();
+    DLWordService service(database);
+    DLGroupRepository groups(database);
+    QStringList ids;
+    for (int i = 0; i < 4; ++i) {
+        DLWordGroup group;
+        group.name = QStringLiteral("Editor group %1").arg(i);
+        ids.append(groups.insertGroup(group));
+        QVERIFY(!ids.last().isEmpty());
+    }
+    const QVariantMap input = {
+        {"german_word", "reisen"}, {"native_translation", "travel"},
+        {"part_of_speech", "Verb"}, {"group_ids", ids},
+        {"notes", "Travel memo"}, {"literal_translation", "retained literal"},
+        {"praesens_third_person_form", "reist"}, {"praeteritum_form", "reiste"},
+        {"partizip_ii_form", "gereist"}, {"positive_form", "retained positive"},
+        {"comparative_form", "retained comparative"}, {"superlative_form", "retained superlative"},
+        {"example_phrase_de", "Wir reisen"}, {"example_phrase_native", "We travel"}
+    };
+    const QString id = service.createWord(input);
+    QVERIFY2(!id.isEmpty(), qPrintable(service.lastError()));
+    auto loaded = service.wordById(id);
+    // Match the editor payload: canonical memberships, without the legacy alias.
+    loaded.remove("group_id");
+    loaded.insert("native_translation", "journey");
+    QVERIFY2(service.updateWord(id, loaded), qPrintable(service.lastError()));
+    const auto saved = service.wordById(id);
+    for (auto it = input.cbegin(); it != input.cend(); ++it) {
+        if (it.key() == "group_ids") {
+            auto actual = saved.value(it.key()).toStringList();
+            auto expected = ids;
+            actual.sort(); expected.sort();
+            QCOMPARE(actual, expected);
+        } else {
+            QCOMPARE(saved.value(it.key()).toString(),
+                     it.key() == "native_translation" ? QStringLiteral("journey") : it.value().toString());
+        }
+    }
+    loaded.insert("group_ids", QStringList{});
+    // Applying an empty selection removes all memberships.
+    QVERIFY2(service.updateWord(id, loaded), qPrintable(service.lastError()));
+    QVERIFY(service.wordById(id).value("group_ids").toStringList().isEmpty());
 }
 
 QTEST_MAIN(TestWordRepository)
