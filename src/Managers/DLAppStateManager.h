@@ -37,7 +37,8 @@ public:
         TranslationQuizSessionPage,
         ArticleQuizSessionPage,
         QuizResults,
-        SettingsPage
+        SettingsPage,
+        OnboardingPage
     };
 
     Q_ENUM(DLScreen)
@@ -53,6 +54,7 @@ public:
     QString authState() const;
     bool authBusy() const;
 
+    Q_INVOKABLE bool finishOnboarding();
     Q_INVOKABLE void goStartupLoadingPage();
     Q_INVOKABLE void goWordsPage();
     Q_INVOKABLE void goWordDetails();

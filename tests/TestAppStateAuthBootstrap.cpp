@@ -26,7 +26,10 @@ private slots:
     void init();
     void cleanup();
 
-    void freshInstallRoutesToAuthPageWithoutOpeningDatabase();
+    void freshInstallRoutesToOnboardingWithoutOpeningDatabase();
+    void onboardingCompletionPersistsAcrossLaunches();
+    void unfinishedOnboardingReappears();
+    void onboardingSaveFailureAllowsRetry();
     void priorSuccessfulAuthenticationOpensFreeCore();
     void freshAuthenticatedInstallBootstrapsBeforeOpeningFreeCore();
     void failedFreshBootstrapReturnsToRecoverableAuthenticationState();
@@ -211,18 +214,66 @@ void TestAppStateAuthBootstrap::cleanup()
     }
 }
 
-void TestAppStateAuthBootstrap::freshInstallRoutesToAuthPageWithoutOpeningDatabase()
+void TestAppStateAuthBootstrap::freshInstallRoutesToOnboardingWithoutOpeningDatabase()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
-
     DLAppStateManager manager;
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::StartupLoadingPage);
     manager.init(databasePath);
-
-    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::OnboardingPage);
     QCOMPARE(manager.authState(), QStringLiteral("authentication_required"));
     QVERIFY(!QFile::exists(databasePath));
+}
+
+void TestAppStateAuthBootstrap::onboardingCompletionPersistsAcrossLaunches()
+{
+    QTemporaryDir dir;
+    const QString databasePath = dir.filePath(QStringLiteral("nested/delearner.sqlite"));
+    {
+        DLAppStateManager manager;
+        manager.init(databasePath);
+        QVERIFY(manager.finishOnboarding());
+        QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
+        QVERIFY(!manager.finishOnboarding());
+        QVERIFY(!QFile::exists(databasePath));
+        QVERIFY(!QFile::exists(databasePath + QStringLiteral(".auth.json")));
+    }
+    DLAppStateManager relaunched;
+    relaunched.init(databasePath);
+    QCOMPARE(relaunched.currentScreen(), DLAppStateManager::AuthPage);
+    QCOMPARE(relaunched.authState(), QStringLiteral("authentication_required"));
+}
+
+void TestAppStateAuthBootstrap::unfinishedOnboardingReappears()
+{
+    QTemporaryDir dir;
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    {
+        DLAppStateManager manager;
+        manager.init(databasePath);
+    }
+    DLAppStateManager relaunched;
+    relaunched.init(databasePath);
+    QCOMPARE(relaunched.currentScreen(), DLAppStateManager::OnboardingPage);
+}
+
+void TestAppStateAuthBootstrap::onboardingSaveFailureAllowsRetry()
+{
+    QTemporaryDir dir;
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    const QString settingsPath = databasePath + QStringLiteral(".ui.ini");
+    QVERIFY(QDir().mkdir(settingsPath));
+    DLAppStateManager manager;
+    manager.init(databasePath);
+    QVERIFY(!manager.finishOnboarding());
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::OnboardingPage);
+    QVERIFY(!manager.lastError().isEmpty());
+    QVERIFY(QDir().rmdir(settingsPath));
+    QVERIFY(manager.finishOnboarding());
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
+    QVERIFY(manager.lastError().isEmpty());
 }
 
 void TestAppStateAuthBootstrap::priorSuccessfulAuthenticationOpensFreeCore()
@@ -260,6 +311,7 @@ void TestAppStateAuthBootstrap::freshAuthenticatedInstallBootstrapsBeforeOpening
 
     DLAppStateManager manager;
     manager.init(databasePath);
+    QVERIFY(manager.finishOnboarding());
     QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
 
     manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
@@ -329,6 +381,7 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
 
     DLAppStateManager manager;
     manager.init(databasePath);
+    QVERIFY(manager.finishOnboarding());
     manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
 
     QTRY_VERIFY(server.hasPendingConnections());
@@ -381,6 +434,7 @@ void TestAppStateAuthBootstrap::firstSignInAdoptsPopulatedLocalVocabularyBeforeP
 
     DLAppStateManager manager;
     manager.init(databasePath);
+    QVERIFY(manager.finishOnboarding());
     QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
 
     manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));

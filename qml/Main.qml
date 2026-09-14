@@ -83,9 +83,22 @@ App {
                    return quizResults
                case 12:
                    return settingsPage
+               case 13:
+                   return onboardingPage
                default:
                    return startupLoadingPage
                }
+           }
+       }
+
+       Component {
+           id: onboardingPage
+
+           DLOnboardingPage {
+               safeAreaTop: Math.max(0, Number(NativeUtils.safeAreaInsets.top) || 0)
+               safeAreaBottom: Math.max(0, Number(NativeUtils.safeAreaInsets.bottom) || 0)
+               errorMessage: appStateManager.lastError
+               onFinished: appStateManager.finishOnboarding()
            }
        }
 

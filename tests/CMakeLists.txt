@@ -100,3 +100,11 @@ if(PYTHON3_EXECUTABLE AND EXISTS "${DELEARNER_CONTRACT_VALIDATOR}" AND IS_DIRECT
 else()
     message(WARNING "Root contract 2.0 Word/Group fixture is unavailable; TestV2WordGroupContractFixtures was not registered.")
 endif()
+
+# This page uses standard Qt Quick controls, so it can be exercised without Felgo.
+find_program(DELEARNER_QMLTESTRUNNER qmltestrunner HINTS "${QT6_INSTALL_PREFIX}/bin")
+if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME TestOnboardingUi
+        COMMAND "${DELEARNER_QMLTESTRUNNER}" -input "${CMAKE_CURRENT_SOURCE_DIR}/qml"
+                -platform offscreen)
+endif()

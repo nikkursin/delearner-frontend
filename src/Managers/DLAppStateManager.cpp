@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QUrl>
+#include <QSettings>
 
 #include "Auth/DLClientAuthService.h"
 #include "DLDatabaseManager.h"
@@ -75,7 +76,9 @@ void DLAppStateManager::init(const QString& databasePath)
 
     if (!m_authService->hasPriorSuccessfulAuthentication()) {
         setAuthState(QStringLiteral("authentication_required"));
-        navigateTo(AuthPage);
+        QSettings uiSettings(m_databasePath + QStringLiteral(".ui.ini"), QSettings::IniFormat);
+        navigateTo(uiSettings.value(QStringLiteral("onboarding/completed"), false).toBool()
+                       ? AuthPage : OnboardingPage);
         return;
     }
 
@@ -108,6 +111,26 @@ void DLAppStateManager::init(const QString& databasePath)
     }
 
     enterFreeCoreAfterAuthenticatedStartup(m_networkAvailable);
+}
+
+bool DLAppStateManager::finishOnboarding()
+{
+    if (m_currentScreen != OnboardingPage) {
+        return false;
+    }
+
+    QDir().mkpath(QFileInfo(m_databasePath).absolutePath());
+    QSettings uiSettings(m_databasePath + QStringLiteral(".ui.ini"), QSettings::IniFormat);
+    uiSettings.setValue(QStringLiteral("onboarding/completed"), true);
+    uiSettings.sync();
+    if (uiSettings.status() != QSettings::NoError) {
+        setLastError(QStringLiteral("Could not save onboarding progress. Please try again."));
+        return false;
+    }
+
+    setLastError(QString());
+    navigateTo(AuthPage);
+    return true;
 }
 
 bool DLAppStateManager::openFreeCore()
