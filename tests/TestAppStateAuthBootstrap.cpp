@@ -47,6 +47,7 @@ private slots:
     void offlineManualSyncDoesNotBypassNetworkRestoration();
     void repeatedManualDiagnosticTriggersCoalesceOneFollowUpSync();
     void groupEditorPersistsMetadataAndPreservesWordsOnDelete();
+    void groupDetailsMembershipActionsAreAtomicAndBounded();
     void groupLoadFailureIsNotReportedAsEmptySuccess();
     void internalExportReplaceRestoresDatabaseState();
     void internalExportMergeRetainsVocabularyRelationships();
@@ -1099,6 +1100,67 @@ void TestAppStateAuthBootstrap::groupEditorPersistsMetadataAndPreservesWordsOnDe
     QCOMPARE(savedWord.value("group_ids").toStringList(), QStringList{second});
     manager.goGroupEditPage();
     QVERIFY(manager.selectedGroupId().isEmpty());
+}
+
+void TestAppStateAuthBootstrap::groupDetailsMembershipActionsAreAtomicAndBounded()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("group-details.sqlite"));
+    QVERIFY(createExistingLocalDatabase(path));
+    DLAuthSessionStore store(path + QStringLiteral(".auth.json"));
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(path);
+
+    QStringList groups;
+    for (const QString& name : {QStringLiteral("Daily"), QStringLiteral("Travel"),
+                                QStringLiteral("Home"), QStringLiteral("Course"),
+                                QStringLiteral("Extra")}) {
+        const QString id = manager.createGroup(name);
+        QVERIFY2(!id.isEmpty(), qPrintable(manager.lastError()));
+        groups.append(id);
+    }
+
+    const QString wordId = manager.createWord({
+        {QStringLiteral("german_word"), QStringLiteral("gehen")},
+        {QStringLiteral("native_translation"), QStringLiteral("to go")},
+        {QStringLiteral("part_of_speech"), QStringLiteral("verb")},
+        {QStringLiteral("group_ids"), groups.mid(0, 4)}
+    });
+    QVERIFY2(!wordId.isEmpty(), qPrintable(manager.lastError()));
+
+    manager.goGroupDetailsPage(groups.at(0));
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::GroupDetailsPage);
+    QCOMPARE(manager.selectedGroupId(), groups.at(0));
+
+    QVERIFY(manager.moveWordToGroup(wordId, groups.at(0), groups.at(1)));
+    QStringList memberships = manager.wordById(wordId).value(QStringLiteral("group_ids")).toStringList();
+    QCOMPARE(memberships.size(), 3);
+    for (const QString& id : {groups.at(1), groups.at(2), groups.at(3)})
+        QVERIFY(memberships.contains(id));
+
+    QVERIFY(manager.removeWordFromGroup(wordId, groups.at(1)));
+    memberships = manager.wordById(wordId).value(QStringLiteral("group_ids")).toStringList();
+    QCOMPARE(memberships.size(), 2);
+    QVERIFY(memberships.contains(groups.at(2)));
+    QVERIFY(memberships.contains(groups.at(3)));
+    QVERIFY(manager.addWordToGroup(wordId, groups.at(1)));
+    memberships = manager.wordById(wordId).value(QStringLiteral("group_ids")).toStringList();
+    QCOMPARE(memberships.size(), 3);
+    for (const QString& id : {groups.at(1), groups.at(2), groups.at(3)})
+        QVERIFY(memberships.contains(id));
+
+    QVERIFY(manager.addWordToGroup(wordId, groups.at(0)));
+    const QStringList fourMemberships = manager.wordById(wordId).value(QStringLiteral("group_ids")).toStringList();
+    QCOMPARE(fourMemberships.size(), 4);
+    QVERIFY(!manager.addWordToGroup(wordId, groups.at(4)));
+    QCOMPARE(manager.lastError(), QStringLiteral("A word can belong to at most four groups."));
+    QCOMPARE(manager.wordById(wordId).value(QStringLiteral("group_ids")).toStringList(), fourMemberships);
+
+    QVERIFY(!manager.moveWordToGroup(wordId, groups.at(0), groups.at(0)));
+    QCOMPARE(manager.wordById(wordId).value(QStringLiteral("group_ids")).toStringList(), fourMemberships);
 }
 
 void TestAppStateAuthBootstrap::groupLoadFailureIsNotReportedAsEmptySuccess()

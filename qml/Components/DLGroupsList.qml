@@ -114,6 +114,11 @@ ColumnLayout {
                 objectName: "groupCard_" + modelData.id
                 Layout.fillWidth: true; implicitHeight: 100
                 DLGroupFolder { anchors.fill: parent; accent: Appearance.color(card.modelData) }
+                MouseArea {
+                    anchors.fill: parent
+                    Accessible.name: "Open " + card.modelData.name
+                    onClicked: appStateManager.goGroupDetailsPage(card.modelData.id)
+                }
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 18; spacing: 20
                     Rectangle {
@@ -126,6 +131,7 @@ ColumnLayout {
                         Label { text: Number(card.modelData.word_count || 0) + " words"; color: Appearance.color(card.modelData); font.pixelSize: 11 }
                     }
                     ToolButton {
+                        z: 1
                         objectName: "groupActions_" + card.modelData.id
                         text: "⋮"; font.pixelSize: 26
                         Layout.preferredWidth: 40; Layout.topMargin: 20

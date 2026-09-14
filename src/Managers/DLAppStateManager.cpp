@@ -255,6 +255,19 @@ void DLAppStateManager::goAddEditWordPage()
 void DLAppStateManager::goGroupsPage() { navigateTo(GroupsPage); }
 QString DLAppStateManager::selectedGroupId() const { return m_selectedGroupId; }
 
+void DLAppStateManager::goGroupDetailsPage(const QString& syncId)
+{
+    if (syncId.trimmed().isEmpty()) {
+        setLastError(QStringLiteral("Invalid group id."));
+        return;
+    }
+
+    m_selectedGroupId = syncId.trimmed();
+    emit selectedGroupIdChanged();
+    setLastError(QString());
+    navigateTo(GroupDetailsPage);
+}
+
 void DLAppStateManager::goGroupEditPage(const QString& syncId)
 {
     m_selectedGroupId = syncId;
@@ -477,6 +490,109 @@ bool DLAppStateManager::deleteWord(const QString& syncId)
             setSelectedWordId(QString());
         }
         emit wordsChanged();
+        requestActiveSync();
+    }
+    return success;
+}
+
+bool DLAppStateManager::removeWordFromGroup(const QString& wordSyncId, const QString& groupSyncId)
+{
+    const QString wordId = wordSyncId.trimmed();
+    const QString groupId = groupSyncId.trimmed();
+    QVariantMap word = m_wordService->wordById(wordId);
+    if (word.isEmpty() || wordId.isEmpty() || groupId.isEmpty()) {
+        setLastError(word.isEmpty() ? m_wordService->lastError() : QStringLiteral("Invalid word or group id."));
+        return false;
+    }
+
+    QStringList memberships = word.value(QStringLiteral("group_ids")).toStringList();
+    if (!memberships.removeOne(groupId)) {
+        setLastError(QStringLiteral("Word is not in this group."));
+        return false;
+    }
+    return commitWordGroupMemberships(wordId, memberships);
+}
+
+bool DLAppStateManager::addWordToGroup(const QString& wordSyncId, const QString& groupSyncId)
+{
+    const QString wordId = wordSyncId.trimmed();
+    const QString groupId = groupSyncId.trimmed();
+    QVariantMap word = m_wordService->wordById(wordId);
+    if (word.isEmpty() || wordId.isEmpty() || groupId.isEmpty()) {
+        setLastError(word.isEmpty() ? m_wordService->lastError() : QStringLiteral("Invalid word or group id."));
+        return false;
+    }
+
+    QStringList memberships = word.value(QStringLiteral("group_ids")).toStringList();
+    if (memberships.contains(groupId)) {
+        setLastError(QString());
+        return true;
+    }
+    if (memberships.size() >= 4) {
+        setLastError(QStringLiteral("A word can belong to at most four groups."));
+        return false;
+    }
+    memberships.append(groupId);
+    return commitWordGroupMemberships(wordId, memberships);
+}
+
+bool DLAppStateManager::moveWordToGroup(const QString& wordSyncId, const QString& fromGroupSyncId,
+                                        const QString& toGroupSyncId)
+{
+    const QString wordId = wordSyncId.trimmed();
+    const QString fromId = fromGroupSyncId.trimmed();
+    const QString toId = toGroupSyncId.trimmed();
+    if (wordId.isEmpty() || fromId.isEmpty() || toId.isEmpty() || fromId == toId) {
+        setLastError(QStringLiteral("Choose a different destination group."));
+        return false;
+    }
+
+    const QVariantMap word = m_wordService->wordById(wordId);
+    if (word.isEmpty()) {
+        setLastError(m_wordService->lastError());
+        return false;
+    }
+
+    QStringList memberships = word.value(QStringLiteral("group_ids")).toStringList();
+    if (!memberships.removeOne(fromId)) {
+        setLastError(QStringLiteral("Word is not in the source group."));
+        return false;
+    }
+    if (!memberships.contains(toId)) {
+        memberships.append(toId);
+    }
+    return commitWordGroupMemberships(wordId, memberships);
+}
+
+bool DLAppStateManager::commitWordGroupMemberships(const QString& wordSyncId, const QStringList& groupSyncIds)
+{
+    QVariantMap word = m_wordService->wordById(wordSyncId);
+    if (word.isEmpty()) {
+        setLastError(m_wordService->lastError());
+        return false;
+    }
+
+    QVariantList memberships;
+    for (const QString& value : groupSyncIds) {
+        const QString id = value.trimmed();
+        if (!id.isEmpty() && !memberships.contains(id)) {
+            memberships.append(id);
+        }
+    }
+    if (memberships.size() > 4) {
+        setLastError(QStringLiteral("A word can belong to at most four groups."));
+        return false;
+    }
+
+    word.insert(QStringLiteral("group_ids"), memberships);
+    word.remove(QStringLiteral("group_id"));
+    word.remove(QStringLiteral("group_sync_id"));
+    word.remove(QStringLiteral("groupSyncId"));
+    const bool success = m_wordService->updateWord(wordSyncId, word);
+    setLastError(m_wordService->lastError());
+    if (success) {
+        emit wordsChanged();
+        emit groupsChanged();
         requestActiveSync();
     }
     return success;

@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
@@ -42,7 +43,8 @@ public:
         ArticleQuizSessionPage,
         QuizResults,
         SettingsPage,
-        OnboardingPage
+        OnboardingPage,
+        GroupDetailsPage
     };
 
     Q_ENUM(DLScreen)
@@ -68,6 +70,7 @@ public:
     Q_INVOKABLE void goWordDetails();
     Q_INVOKABLE void goAddEditWordPage();
     Q_INVOKABLE void goGroupsPage();
+    Q_INVOKABLE void goGroupDetailsPage(const QString& syncId);
     Q_INVOKABLE void goGroupEditPage(const QString& syncId = QString());
     Q_INVOKABLE void goQuizHomePage();
     Q_INVOKABLE void goQuizSetupPage(const QString& quizType = QString());
@@ -97,6 +100,10 @@ public:
     Q_INVOKABLE QString createWord(const QVariantMap& wordData);
     Q_INVOKABLE bool updateWord(const QString& syncId, const QVariantMap& wordData);
     Q_INVOKABLE bool deleteWord(const QString& syncId);
+    Q_INVOKABLE bool removeWordFromGroup(const QString& wordSyncId, const QString& groupSyncId);
+    Q_INVOKABLE bool addWordToGroup(const QString& wordSyncId, const QString& groupSyncId);
+    Q_INVOKABLE bool moveWordToGroup(const QString& wordSyncId, const QString& fromGroupSyncId,
+                                     const QString& toGroupSyncId);
     Q_INVOKABLE bool exportVocabularyDatabase();
     Q_INVOKABLE bool exportDatabase(const QString& targetPath);
     Q_INVOKABLE bool importDatabaseReplace(const QString& sourcePath);
@@ -144,6 +151,7 @@ private:
     void setSelectedWordId(const QString& syncId);
     void setAuthState(const QString& authState);
     void setAuthBusy(bool authBusy);
+    bool commitWordGroupMemberships(const QString& wordSyncId, const QStringList& groupSyncIds);
     bool openFreeCore();
     void enterFreeCoreAfterAuthenticatedStartup(bool requestInitialSync);
     bool startFreshInstallBootstrap();

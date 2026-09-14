@@ -13,19 +13,52 @@ TestCase {
         property string lastError: ""
         property string loadError: ""
         property var stored: []
+        property var storedWords: []
         property var saved: []
         property string destination: ""
         property bool succeed: true
         signal groupsChanged()
+        signal wordsChanged()
         function availableGroups() { lastError = loadError; return stored }
+        function loadWords(sort, groupId) { return storedWords.filter(w => w.group_ids.indexOf(groupId) >= 0) }
         function createGroup(name, color, icon) { saved = [name, color, icon]; return succeed ? "new" : "" }
         function updateGroup(id, name, color, icon) { saved = [id, name, color, icon]; return succeed }
         function deleteGroup(id) { saved = [id]; return succeed }
         function goGroupEditPage(id) { destination = id || "create" }
+        function goGroupDetailsPage(id) { destination = "details:" + id }
         function goGroupsPage() { destination = "groups" }
+        function openWordDetails(id) { destination = "word:" + id }
+        function removeWordFromGroup(wordId, groupId) {
+            saved = ["remove", wordId, groupId]
+            if (!succeed) return false
+            for (var i = 0; i < storedWords.length; ++i)
+                if (storedWords[i].id === wordId) storedWords[i].group_ids = storedWords[i].group_ids.filter(id => id !== groupId)
+            wordsChanged()
+            return true
+        }
+        function addWordToGroup(wordId, groupId) {
+            saved = ["add", wordId, groupId]
+            if (!succeed) return false
+            for (var i = 0; i < storedWords.length; ++i)
+                if (storedWords[i].id === wordId && storedWords[i].group_ids.indexOf(groupId) < 0) storedWords[i].group_ids.push(groupId)
+            wordsChanged()
+            return true
+        }
+        function moveWordToGroup(wordId, fromId, toId) {
+            saved = ["move", wordId, fromId, toId]
+            if (!succeed) return false
+            for (var i = 0; i < storedWords.length; ++i) {
+                if (storedWords[i].id !== wordId) continue
+                storedWords[i].group_ids = storedWords[i].group_ids.filter(id => id !== fromId)
+                if (storedWords[i].group_ids.indexOf(toId) < 0) storedWords[i].group_ids.push(toId)
+            }
+            wordsChanged()
+            return true
+        }
     }
     Component { id: listComponent; DLGroupsList { width: tests.width - 40 } }
     Component { id: editorComponent; DLGroupEditor { width: tests.width - 40 } }
+    Component { id: detailsComponent; DLGroupDetails { width: tests.width - 40 } }
     Component {
         id: viewportComponent
         Flickable {
@@ -36,6 +69,7 @@ TestCase {
     }
     function init() {
         appStateManager.stored = []
+        appStateManager.storedWords = []
         appStateManager.saved = []
         appStateManager.destination = ""
         appStateManager.lastError = ""
@@ -43,6 +77,7 @@ TestCase {
         appStateManager.succeed = true
     }
     function group(id, name) { return {id: id, name: name, color_hex: "#80b208", icon_key: "travel", word_count: 3} }
+    function word(id, groups) { return {id: id, german_word: "gehen", native_translation: "to go", part_of_speech: "verb", article: "", group_ids: groups} }
     function test_loadingEmptyAndErrorRetry() {
         var list = createTemporaryObject(listComponent, tests)
         verify(list.loading)
@@ -80,10 +115,57 @@ TestCase {
         verify(!findChild(list, "pendingAddWord").enabled)
         mouseClick(findChild(list, "editGroupAction"))
         compare(appStateManager.destination, "1")
+        mouseClick(findChild(list, "groupCard_2"), 12, 12)
+        compare(appStateManager.destination, "details:2")
         appStateManager.stored = []
         appStateManager.groupsChanged()
         tryCompare(list, "loading", false)
         verify(findChild(list, "emptyGroups").visible)
+    }
+    function test_groupDetailsEmptyRemoveUndoAndMove() {
+        appStateManager.stored = [group("1", "Daily"), group("2", "Travel")]
+        var details = createTemporaryObject(detailsComponent, tests, {groupId: "1"})
+        verify(details.loaded)
+        verify(findChild(details, "emptyGroupDetails").visible)
+        verify(!findChild(details, "groupDetailsAddWord").enabled)
+
+        appStateManager.storedWords = [word("w1", ["1"])]
+        appStateManager.wordsChanged()
+        verify(findChild(details, "groupWords").visible)
+        verify(!findChild(details, "emptyGroupDetails").visible)
+        compare(findChild(details, "groupDetailsCount").text, "1 saved word")
+
+        details.requestRemove(appStateManager.storedWords[0])
+        tryCompare(findChild(details, "removeFromGroupSheet"), "opened", true)
+        mouseClick(findChild(details, "confirmGroupRemoval"))
+        compare(appStateManager.saved, ["remove", "w1", "1"])
+        verify(findChild(details, "groupUndoToast").visible)
+        verify(findChild(details, "emptyGroupDetails").visible)
+        mouseClick(findChild(details, "undoGroupRemoval"))
+        compare(appStateManager.saved, ["add", "w1", "1"])
+        verify(!findChild(details, "groupUndoToast").visible)
+
+        details.requestMove(appStateManager.storedWords[0])
+        var moveSheet = findChild(details, "moveToGroupSheet")
+        tryCompare(moveSheet, "opened", true)
+        compare(details.destinations().length, 1)
+        details.moveDestinationId = "2"
+        verify(findChild(details, "confirmMoveToGroup").enabled)
+        mouseClick(findChild(details, "confirmMoveToGroup"))
+        compare(appStateManager.saved, ["move", "w1", "1", "2"])
+        verify(findChild(details, "emptyGroupDetails").visible)
+    }
+
+    function test_groupDetailsSwipeRevealsSafeActions() {
+        appStateManager.stored = [group("1", "Daily"), group("2", "Travel")]
+        appStateManager.storedWords = [word("w1", ["1"])]
+        var details = createTemporaryObject(detailsComponent, tests, {groupId: "1"})
+        var row = findChild(details, "groupWord_w1")
+        verify(row !== null)
+        mouseDrag(row, row.width - 20, row.height / 2, -100, 0, Qt.LeftButton)
+        tryVerify(function() { return row.swipe.position < 0 })
+        verify(findChild(details, "moveWord_w1") !== null)
+        verify(findChild(details, "removeWord_w1") !== null)
     }
     function test_createValidationAndFailure() {
         var editor = createTemporaryObject(editorComponent, tests)
