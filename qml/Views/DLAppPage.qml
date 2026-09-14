@@ -2,9 +2,9 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.impl
 import QtQuick.Layouts
 import Felgo
+import "../Components"
 
 Page {
     id: root
@@ -16,7 +16,6 @@ Page {
     property int pagePadding: 20
     property int pageTopPadding: 18
     property int pageBottomPadding: 6
-    property int navigationBarHeight: 64
     property color pageBackground: root.bg
 
     readonly property real safeAreaTop: root.safeAreaInset("top")
@@ -97,112 +96,25 @@ Page {
             }
         }
 
-        Rectangle {
+        DLBottomNavigation {
+            id: bottomNavigation
+
             Layout.fillWidth: true
-            Layout.preferredHeight: root.navigationBarHeight + root.safeAreaBottom
-            color: root.cardBg
-            border.color: root.line
-            border.width: 1
+            Layout.preferredHeight: implicitHeight
+            activeTab: root.activeTab
+            bottomInset: root.safeAreaBottom
 
-            RowLayout {
-                anchors {
-                    fill: parent
-                    leftMargin: 7
-                    rightMargin: 7
-                    topMargin: 6
-                    bottomMargin: root.safeAreaBottom
-                }
-                spacing: 0
-
-                Repeater {
-                    model: [
-                        {
-                            key: "words",
-                            label: "Words",
-                            icon: Qt.resolvedUrl("../../assets/icons/words_list_icon.svg")
-                        },
-                        {
-                            key: "groups",
-                            label: "Groups",
-                            icon: Qt.resolvedUrl("../../assets/icons/groups_icon.svg")
-                        },
-                        {
-                            key: "add",
-                            label: "Add",
-                            icon: Qt.resolvedUrl("../../assets/icons/add_new_word_icon.svg")
-                        },
-                        {
-                            key: "quiz",
-                            label: "Quiz",
-                            icon: Qt.resolvedUrl("../../assets/icons/quiz_icon.svg")
-                        },
-                        {
-                            key: "settings",
-                            label: "Settings",
-                            icon: Qt.resolvedUrl("../../assets/icons/settings_icon.svg")
-                        }
-                    ]
-
-                    delegate: Item {
-                        id: tabDelegate
-
-                        required property var modelData
-
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        readonly property bool selected: root.activeTab === tabDelegate.modelData.key
-
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: Math.min(parent.width - 4, 64)
-                            height: 52
-                            radius: 16
-                            color: tabDelegate.selected ? Qt.rgba(51 / 255, 127 / 255, 230 / 255, 0.12) : "transparent"
-                        }
-
-                        Column {
-                            anchors.centerIn: parent
-                            width: parent.width
-                            spacing: 3
-
-                            IconImage {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                source: tabDelegate.modelData.icon
-                                width: 24
-                                height: 24
-                                color: tabDelegate.selected ? root.blue : root.textMuted
-                                opacity: tabDelegate.selected ? 1.0 : 0.82
-                            }
-
-                            Text {
-                                text: tabDelegate.modelData.label
-                                color: tabDelegate.selected ? root.blue : root.textMuted
-                                font.pixelSize: 11
-                                font.weight: Font.Bold
-                                horizontalAlignment: Text.AlignHCenter
-                                elide: Text.ElideRight
-                                width: parent.width
-                            }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: {
-                                if (tabDelegate.modelData.key === "words") {
-                                    appStateManager.goWordsPage();
-                                } else if (tabDelegate.modelData.key === "groups") {
-                                    appStateManager.goGroupsPage();
-                                } else if (tabDelegate.modelData.key === "add") {
-                                    appStateManager.goAddEditWordPage();
-                                } else if (tabDelegate.modelData.key === "quiz") {
-                                    appStateManager.goQuizHomePage();
-                                } else if (tabDelegate.modelData.key === "settings") {
-                                    appStateManager.goSettingsPage();
-                                }
-                            }
-                        }
-                    }
+            onDestinationRequested: destination => {
+                if (destination === "words") {
+                    appStateManager.goWordsPage();
+                } else if (destination === "groups") {
+                    appStateManager.goGroupsPage();
+                } else if (destination === "add") {
+                    appStateManager.goAddEditWordPage();
+                } else if (destination === "quiz") {
+                    appStateManager.goQuizHomePage();
+                } else if (destination === "settings") {
+                    appStateManager.goSettingsPage();
                 }
             }
         }

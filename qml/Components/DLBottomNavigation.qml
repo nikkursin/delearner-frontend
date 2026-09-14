@@ -1,0 +1,191 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls.impl
+import QtQuick.Layouts
+
+Item {
+    id: root
+
+    property string activeTab: ""
+    property real bottomInset: 0
+
+    readonly property real shelfTop: 26
+    readonly property real centerButtonDiameter: 58
+    readonly property real centerClearance: centerButtonDiameter + 36
+    readonly property real navigationContentWidth: Math.min(width, 720)
+    readonly property real sideRegionWidth: Math.max(0, (navigationContentWidth - centerClearance) / 2)
+
+    readonly property color shelfColor: "#ffffff"
+    readonly property color selectedColor: "#18181b"
+    readonly property color unselectedColor: "#8b8b91"
+
+    signal destinationRequested(string destination)
+
+    implicitHeight: 92 + Math.max(0, bottomInset)
+
+    Canvas {
+        id: shelf
+
+        anchors.fill: parent
+        antialiasing: true
+
+        onPaint: {
+            var context = getContext("2d")
+            var center = width / 2
+            var notchHalfWidth = Math.min(64, width * 0.2)
+            var notchBottom = root.shelfTop + 43
+
+            context.reset()
+            context.beginPath()
+            context.moveTo(0, root.shelfTop)
+            context.lineTo(center - notchHalfWidth, root.shelfTop)
+            context.bezierCurveTo(center - 42, root.shelfTop,
+                                  center - 43, notchBottom,
+                                  center, notchBottom)
+            context.bezierCurveTo(center + 43, notchBottom,
+                                  center + 42, root.shelfTop,
+                                  center + notchHalfWidth, root.shelfTop)
+            context.lineTo(width, root.shelfTop)
+            context.lineTo(width, height)
+            context.lineTo(0, height)
+            context.closePath()
+            context.fillStyle = root.shelfColor
+            context.fill()
+        }
+
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+    }
+
+    component NavigationItem: Item {
+        id: navigationItem
+
+        required property string destination
+        required property string label
+        required property url iconSource
+
+        readonly property bool selected: root.activeTab === destination
+
+        objectName: "navigation-" + destination
+
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+
+        Column {
+            anchors.centerIn: parent
+            width: parent.width
+            spacing: 2
+
+            IconImage {
+                anchors.horizontalCenter: parent.horizontalCenter
+                source: navigationItem.iconSource
+                width: 23
+                height: 23
+                color: navigationItem.selected ? root.selectedColor : root.unselectedColor
+            }
+
+            Text {
+                width: parent.width
+                text: navigationItem.label
+                color: navigationItem.selected ? root.selectedColor : root.unselectedColor
+                font.pixelSize: 11
+                font.weight: navigationItem.selected ? Font.DemiBold : Font.Normal
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.destinationRequested(navigationItem.destination)
+        }
+    }
+
+    RowLayout {
+        anchors {
+            right: parent.horizontalCenter
+            bottom: parent.bottom
+            rightMargin: root.centerClearance / 2
+            bottomMargin: root.bottomInset
+        }
+        width: root.sideRegionWidth
+        height: root.implicitHeight - root.shelfTop - root.bottomInset
+        spacing: 0
+
+        NavigationItem {
+            destination: "words"
+            label: "Words"
+            iconSource: Qt.resolvedUrl("../../assets/icons/words_list_icon.svg")
+        }
+
+        NavigationItem {
+            destination: "groups"
+            label: "Groups"
+            iconSource: Qt.resolvedUrl("../../assets/icons/groups_icon.svg")
+        }
+    }
+
+    RowLayout {
+        anchors {
+            left: parent.horizontalCenter
+            bottom: parent.bottom
+            leftMargin: root.centerClearance / 2
+            bottomMargin: root.bottomInset
+        }
+        width: root.sideRegionWidth
+        height: root.implicitHeight - root.shelfTop - root.bottomInset
+        spacing: 0
+
+        NavigationItem {
+            destination: "quiz"
+            label: "Quiz"
+            iconSource: Qt.resolvedUrl("../../assets/icons/quiz_icon.svg")
+        }
+
+        NavigationItem {
+            destination: "settings"
+            label: "Settings"
+            iconSource: Qt.resolvedUrl("../../assets/icons/settings_icon.svg")
+        }
+    }
+
+    Rectangle {
+        id: addButton
+
+        objectName: "navigation-add"
+
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            top: parent.top
+            topMargin: 2
+        }
+        width: root.centerButtonDiameter
+        height: root.centerButtonDiameter
+        radius: width / 2
+        color: addMouseArea.pressed ? "#303036" : root.selectedColor
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 24
+            height: 2
+            radius: 1
+            color: "#ffffff"
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 2
+            height: 24
+            radius: 1
+            color: "#ffffff"
+        }
+
+        MouseArea {
+            id: addMouseArea
+
+            anchors.fill: parent
+            onClicked: root.destinationRequested("add")
+        }
+    }
+}

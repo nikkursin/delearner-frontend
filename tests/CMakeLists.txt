@@ -54,6 +54,14 @@ add_test(
             -P ${CMAKE_CURRENT_SOURCE_DIR}/TestProductionSettingsUi.cmake
 )
 
+add_test(
+    NAME TestResponsiveNavigationUi
+    COMMAND "${CMAKE_COMMAND}"
+            -DAPP_PAGE_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLAppPage.qml
+            -DBOTTOM_NAVIGATION_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Components/DLBottomNavigation.qml
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/TestResponsiveNavigationUi.cmake
+)
+
 find_program(PYTHON3_EXECUTABLE python3)
 get_filename_component(DELEARNER_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 if(TARGET TestSyncEventSerializer)
