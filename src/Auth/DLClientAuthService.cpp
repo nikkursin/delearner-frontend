@@ -193,7 +193,11 @@ void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& e
         [](QNetworkReply* guardedReply) { guardedReply->deleteLater(); });
 
     if (reply->error() != QNetworkReply::NoError) {
-        setLastError(reply->errorString());
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        setLastError(status == 401 ? tr("Email or password is incorrect. Please try again.")
+                     : status == 409 ? tr("Could not create an account with this email. Try signing in.")
+                     : status == 400 ? tr("Check your email and password and try again.")
+                     : tr("Could not sign in. Check your connection and try again."));
         emit authFailed(m_lastError);
         return;
     }
@@ -201,7 +205,7 @@ void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& e
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(reply->readAll(), &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-        setLastError(QStringLiteral("Authentication response was not valid JSON."));
+        setLastError(tr("Could not sign in. Please try again."));
         emit authFailed(m_lastError);
         return;
     }
@@ -216,7 +220,7 @@ void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& e
     session.priorSuccessfulAuthentication = true;
 
     if (!session.hasSessionCredentials()) {
-        setLastError(QStringLiteral("Authentication response did not include valid session credentials."));
+        setLastError(tr("Could not sign in. Please try again."));
         emit authFailed(m_lastError);
         return;
     }
@@ -254,7 +258,7 @@ void DLClientAuthService::handleDeviceRegistrationReply(QNetworkReply* reply, DL
         [](QNetworkReply* guardedReply) { guardedReply->deleteLater(); });
 
     if (reply->error() != QNetworkReply::NoError) {
-        setLastError(reply->errorString());
+        setLastError(tr("Could not authorize this device. Please try signing in again."));
         emit authFailed(m_lastError);
         return;
     }
@@ -262,7 +266,7 @@ void DLClientAuthService::handleDeviceRegistrationReply(QNetworkReply* reply, DL
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(reply->readAll(), &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-        setLastError(QStringLiteral("Device registration response was not valid JSON."));
+        setLastError(tr("Could not authorize this device. Please try signing in again."));
         emit authFailed(m_lastError);
         return;
     }
@@ -270,7 +274,7 @@ void DLClientAuthService::handleDeviceRegistrationReply(QNetworkReply* reply, DL
     const QJsonObject object = document.object();
     const QString registeredDeviceId = normalizedUuid(object.value(QStringLiteral("deviceId")).toString());
     if (registeredDeviceId.isEmpty()) {
-        setLastError(QStringLiteral("Device registration response did not include a valid device id."));
+        setLastError(tr("Could not authorize this device. Please try signing in again."));
         emit authFailed(m_lastError);
         return;
     }

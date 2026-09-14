@@ -31,6 +31,8 @@ public:
     bool syncInProgress() const;
     QString lastError() const;
 
+    QString userFacingError() const;
+
     bool startSync(const DLAuthSession& session);
     bool startBootstrapThenSync(const DLAuthSession& session);
 
@@ -39,11 +41,12 @@ signals:
     void syncFinished(bool success);
     void syncInProgressChanged();
     void lastErrorChanged();
+    void userFacingErrorChanged();
 
 private:
     void setLastError(const QString& error);
     void setSyncInProgress(bool syncInProgress);
-    void finishSync(bool success, const QString& error = QString());
+    void finishSync(bool success, const QString& error = QString(), const QString& presentation = QString());
 
     void pushPendingOutboxEvents(bool includeDeferredEvents = false);
     void requestBootstrap(bool replayPendingEventsAfterRestore);
@@ -64,6 +67,7 @@ private:
     bool m_rebootstrapAttempted = false;
     bool m_replayPendingEventsAfterBootstrap = false;
     QString m_lastError;
+    QString m_userFacingError;
 };
 
 #endif // DLSYNCCOORDINATOR_H

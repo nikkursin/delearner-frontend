@@ -7,6 +7,7 @@ Page {
 
     // ─── State ───────────────────────────────────────────────────────────────
     // Possible values: "loading" | "error"
+    readonly property bool bootstrapping: appStateManager.authState === "bootstrapping"
     property string startupState: "loading"
     property string errorMessage: ""
 
@@ -112,7 +113,7 @@ Page {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 10
             Layout.maximumWidth: 270
-            text: "Preparing your vocabulary database and loading the app."
+            text: root.bootstrapping ? "Preparing your vocabulary…" : "Preparing your vocabulary database and loading the app."
             color: root.textMuted
             font.pixelSize: 15
             wrapMode: Text.WordWrap
@@ -192,7 +193,8 @@ Page {
                     spacing: 10
 
                     Repeater {
-                        model: root.steps
+                        objectName: "startupSteps"
+                        model: root.bootstrapping ? [] : root.steps
 
                         RowLayout {
                             spacing: 10
@@ -254,7 +256,7 @@ Page {
     Text {
         id: versionLabel
         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 24 }
-        text: "MVP 1 · Local database mode"
+        text: root.bootstrapping ? "" : "MVP 1 · Local database mode"
         color: "#a3aab7"
         font.pixelSize: 12
     }

@@ -40,7 +40,7 @@ Page {
 
         Text {
             Layout.fillWidth: true
-            text: "An account is required before this device can use DE Vocab Learner."
+            text: "An account and internet connection are required for your first sign-in. After that, your vocabulary is available offline."
             color: root.textMuted
             font.pixelSize: 14
             wrapMode: Text.WordWrap
@@ -48,6 +48,7 @@ Page {
 
         TextField {
             id: emailField
+            objectName: "authEmail"
             Layout.fillWidth: true
             placeholderText: "Email"
             inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
@@ -56,6 +57,7 @@ Page {
 
         TextField {
             id: passwordField
+            objectName: "authPassword"
             Layout.fillWidth: true
             placeholderText: "Password"
             echoMode: TextInput.Password
@@ -83,6 +85,8 @@ Page {
 
         Text {
             id: errorLabel
+            objectName: "authError"
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: appStateManager.lastError
             color: root.errorText

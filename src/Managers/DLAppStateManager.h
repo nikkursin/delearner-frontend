@@ -22,6 +22,9 @@ class DLAppStateManager : public QObject
     Q_PROPERTY(QString selectedWordId READ selectedWordId NOTIFY selectedWordIdChanged)
     Q_PROPERTY(QString authState READ authState NOTIFY authStateChanged)
     Q_PROPERTY(bool authBusy READ authBusy NOTIFY authBusyChanged)
+    Q_PROPERTY(QString syncStatus READ syncStatus NOTIFY syncStatusChanged)
+    Q_PROPERTY(QString syncError READ syncError NOTIFY syncStatusChanged)
+    Q_PROPERTY(bool syncBusy READ syncBusy NOTIFY syncStatusChanged)
 public:
     enum DLScreen
     {
@@ -53,6 +56,9 @@ public:
     QString selectedWordId() const;
     QString authState() const;
     bool authBusy() const;
+    QString syncStatus() const;
+    QString syncError() const;
+    bool syncBusy() const;
 
     Q_INVOKABLE bool finishOnboarding();
     Q_INVOKABLE void goStartupLoadingPage();
@@ -116,6 +122,7 @@ public:
     Q_INVOKABLE void resetQuiz();
 
 signals:
+    void syncStatusChanged();
 
     void currentScreenChanged();
     void lastErrorChanged();

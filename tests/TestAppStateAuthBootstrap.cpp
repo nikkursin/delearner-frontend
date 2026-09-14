@@ -23,6 +23,10 @@ class TestAppStateAuthBootstrap : public QObject
     Q_OBJECT
 
 private slots:
+    void syncPresentation_data();
+    void syncPresentation();
+    void readableSignInFailure_data();
+    void readableSignInFailure();
     void init();
     void cleanup();
 
@@ -412,7 +416,7 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
     QTRY_COMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
     QCOMPARE(manager.authState(), QStringLiteral("authentication_required"));
     QVERIFY(!manager.authBusy());
-    QCOMPARE(manager.lastError(), QStringLiteral("Bootstrap unavailable."));
+    QCOMPARE(manager.lastError(), QStringLiteral("Could not prepare your vocabulary. Check your connection and sign in to try again."));
     QVERIFY(!QFile::exists(databasePath));
     QVERIFY(!QFile::exists(authPath));
 }
@@ -810,6 +814,101 @@ void TestAppStateAuthBootstrap::repeatedManualDiagnosticTriggersCoalesceOneFollo
     writeEmptyPullResponse(followUpPullSocket.get());
 
     QVERIFY(!server.waitForNewConnection(100));
+}
+
+void TestAppStateAuthBootstrap::syncPresentation_data()
+{
+    QTest::addColumn<int>("status");
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("message");
+    QTest::newRow("network/server") << 503 << "unavailable"
+        << "Could not sync. Your changes remain on this device.";
+    QTest::newRow("authentication") << 401 << "unauthorized"
+        << "Sign in again to sync. Your changes remain on this device.";
+    QTest::newRow("revoked device") << 403 << "device_revoked"
+        << "This device is no longer authorized to sync. Your changes remain on this device.";
+    QTest::newRow("revoked cursor") << 409 << "device_revoked"
+        << "This device is no longer authorized to sync. Your changes remain on this device.";
+    QTest::newRow("other forbidden") << 403 << "forbidden"
+        << "Sync access was denied. Your changes remain on this device.";
+}
+
+void TestAppStateAuthBootstrap::syncPresentation()
+{
+    QFETCH(int, status);
+    QFETCH(QString, code);
+    QFETCH(QString, message);
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    QTemporaryDir dir;
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    DLAuthSessionStore store(databasePath + QStringLiteral(".auth.json"));
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    QVERIFY(createExistingLocalDatabase(databasePath));
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(databasePath);
+    QCOMPARE(manager.syncStatus(), QStringLiteral("Offline — sync resumes when connected."));
+    QVERIFY(manager.syncError().isEmpty());
+    QVERIFY(!manager.syncBusy());
+    QSignalSpy statusSpy(&manager, &DLAppStateManager::syncStatusChanged);
+    manager.setNetworkAvailable(true);
+    QCOMPARE(manager.syncStatus(), QStringLiteral("Syncing…"));
+    QVERIFY(manager.syncBusy());
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> failed(server.nextPendingConnection());
+    readHttpRequest(failed.get());
+    writeJsonResponse(failed.get(), status, QJsonObject{
+        {QStringLiteral("error"), code}, {QStringLiteral("message"), QStringLiteral("raw internal diagnostic")}});
+    QTRY_VERIFY(!manager.syncBusy());
+    QCOMPARE(manager.syncError(), message);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AddEditWordPage);
+    manager.loadWords();
+    QCOMPARE(manager.syncError(), message); // Ordinary local reads cannot erase sync errors.
+    manager.setNetworkAvailable(false);
+    QCOMPARE(manager.syncError(), message);
+    manager.setNetworkAvailable(true);
+    QCOMPARE(manager.syncStatus(), QStringLiteral("Syncing…"));
+    QCOMPARE(manager.syncError(), message); // Retain the error until recovery succeeds.
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> recovered(server.nextPendingConnection());
+    readHttpRequest(recovered.get());
+    writeEmptyPullResponse(recovered.get());
+    QTRY_VERIFY(!manager.syncBusy());
+    QVERIFY(manager.syncError().isEmpty());
+    QCOMPARE(manager.syncStatus(), QStringLiteral("Sync runs automatically."));
+    QVERIFY(statusSpy.count() >= 6);
+}
+
+void TestAppStateAuthBootstrap::readableSignInFailure_data()
+{
+    QTest::addColumn<int>("status");
+    QTest::addColumn<QString>("message");
+    QTest::newRow("credentials") << 401 << "Email or password is incorrect. Please try again.";
+    QTest::newRow("server") << 503 << "Could not sign in. Check your connection and try again.";
+}
+
+void TestAppStateAuthBootstrap::readableSignInFailure()
+{
+    QFETCH(int, status);
+    QFETCH(QString, message);
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    QTemporaryDir dir;
+    DLAppStateManager manager;
+    manager.init(dir.filePath(QStringLiteral("delearner.sqlite")));
+    QVERIFY(manager.finishOnboarding());
+    manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("password"));
+    QVERIFY(manager.authBusy());
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> socket(server.nextPendingConnection());
+    readHttpRequest(socket.get());
+    writeJsonResponse(socket.get(), status, QJsonObject{{QStringLiteral("message"), QStringLiteral("raw diagnostic")}});
+    QTRY_VERIFY(!manager.authBusy());
+    QCOMPARE(manager.lastError(), message);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
 }
 
 namespace {

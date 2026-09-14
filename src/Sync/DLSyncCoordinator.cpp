@@ -45,6 +45,22 @@ QString networkReplyError(QNetworkReply* reply, const QByteArray& body, const QS
     return replyError.isEmpty() ? fallback : replyError;
 }
 
+QString syncFailurePresentation(QNetworkReply* reply, const QByteArray& body)
+{
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QString code = QJsonDocument::fromJson(body).object().value(QStringLiteral("error")).toString();
+    if (status == 401) {
+        return DLSyncCoordinator::tr("Sign in again to sync. Your changes remain on this device.");
+    }
+    if ((status == 403 || status == 409) && code == QStringLiteral("device_revoked")) {
+        return DLSyncCoordinator::tr("This device is no longer authorized to sync. Your changes remain on this device.");
+    }
+    if (status == 403) {
+        return DLSyncCoordinator::tr("Sync access was denied. Your changes remain on this device.");
+    }
+    return DLSyncCoordinator::tr("Could not sync. Your changes remain on this device.");
+}
+
 bool httpSucceeded(QNetworkReply* reply)
 {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -191,6 +207,11 @@ QString DLSyncCoordinator::lastError() const
     return m_lastError;
 }
 
+QString DLSyncCoordinator::userFacingError() const
+{
+    return m_userFacingError;
+}
+
 bool DLSyncCoordinator::startSync(const DLAuthSession& session)
 {
     if (m_syncInProgress) {
@@ -271,8 +292,14 @@ void DLSyncCoordinator::setSyncInProgress(bool syncInProgress)
     emit syncInProgressChanged();
 }
 
-void DLSyncCoordinator::finishSync(bool success, const QString& error)
+void DLSyncCoordinator::finishSync(bool success, const QString& error, const QString& presentation)
 {
+    const QString message = success ? QString() : (presentation.isEmpty()
+        ? tr("Could not sync. Your changes remain on this device.") : presentation);
+    if (m_userFacingError != message) {
+        m_userFacingError = message;
+        emit userFacingErrorChanged();
+    }
     setLastError(success ? QString() : error);
     setSyncInProgress(false);
     emit syncFinished(success);
@@ -380,7 +407,7 @@ void DLSyncCoordinator::handlePushReply(QNetworkReply* reply, const QStringList&
         for (const QString& eventId : eventIds) {
             m_database.recordSyncOutboxSendAttempt(eventId, 0, error);
         }
-        finishSync(false, error);
+        finishSync(false, error, syncFailurePresentation(reply, body));
         return;
     }
 
@@ -434,7 +461,7 @@ void DLSyncCoordinator::handleBootstrapReply(QNetworkReply* reply)
     const std::unique_ptr<QNetworkReply, void (*)(QNetworkReply*)> replyGuard(reply, deleteReplyLater);
     const QByteArray body = reply->readAll();
     if (!httpSucceeded(reply)) {
-        finishSync(false, networkReplyError(reply, body, QStringLiteral("Bootstrap state download failed.")));
+        finishSync(false, networkReplyError(reply, body, QStringLiteral("Bootstrap state download failed.")), syncFailurePresentation(reply, body));
         return;
     }
 
@@ -489,7 +516,7 @@ void DLSyncCoordinator::handlePullReply(QNetworkReply* reply)
             requestBootstrap(true);
             return;
         }
-        finishSync(false, networkReplyError(reply, body, QStringLiteral("Sync download failed.")));
+        finishSync(false, networkReplyError(reply, body, QStringLiteral("Sync download failed.")), syncFailurePresentation(reply, body));
         return;
     }
 
@@ -544,7 +571,7 @@ void DLSyncCoordinator::handleCursorReply(QNetworkReply* reply)
     const std::unique_ptr<QNetworkReply, void (*)(QNetworkReply*)> replyGuard(reply, deleteReplyLater);
     const QByteArray body = reply->readAll();
     if (!httpSucceeded(reply)) {
-        finishSync(false, networkReplyError(reply, body, QStringLiteral("Sync cursor acknowledgement failed.")));
+        finishSync(false, networkReplyError(reply, body, QStringLiteral("Sync cursor acknowledgement failed.")), syncFailurePresentation(reply, body));
         return;
     }
 

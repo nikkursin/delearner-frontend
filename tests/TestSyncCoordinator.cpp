@@ -144,6 +144,7 @@ void TestSyncCoordinator::rejectsOverlappingCycleAndKeepsLocalCrudAvailable()
 
     QVERIFY(coordinator.startSync(validSession()));
     QVERIFY(coordinator.syncInProgress());
+    QVERIFY(coordinator.userFacingError().isEmpty());
 
     QTRY_VERIFY(server.hasPendingConnections());
     std::unique_ptr<QTcpSocket> uploadSocket(server.nextPendingConnection());
@@ -275,6 +276,8 @@ void TestSyncCoordinator::staleDeviceRebootstrapsReplaysOriginalEventAndConverge
     });
 
     QTRY_VERIFY(server.hasPendingConnections());
+    QVERIFY(coordinator.syncInProgress());
+    QVERIFY(coordinator.userFacingError().isEmpty());
     std::unique_ptr<QTcpSocket> bootstrapSocket(server.nextPendingConnection());
     QCOMPARE(readHttpRequest(bootstrapSocket.get()).startsWith("GET /bootstrap "), true);
     const QJsonObject newerPayload{

@@ -200,19 +200,21 @@ DLAppPage {
     SettingsSectionCard {
         title: "Synchronization"
 
+        DLSyncStatus {
+            Layout.fillWidth: true
+            status: appStateManager.syncStatus
+            error: appStateManager.syncError
+            busy: appStateManager.syncBusy
+        }
+
         ActionRow {
             label: "Manual sync"
             value: "Diagnostic fallback"
             iconText: "SY"
             buttonText: "Sync"
 
-            onTriggered: {
-                if (appStateManager.requestManualSync()) {
-                    root.showStatus("Sync requested.", false)
-                } else {
-                    root.showStatus(appStateManager.lastError || "Sync unavailable.", true)
-                }
-            }
+            enabled: !appStateManager.syncBusy
+            onTriggered: appStateManager.requestManualSync()
         }
     }
 

@@ -5,6 +5,7 @@ endif()
 file(READ "${SETTINGS_QML}" settings_qml)
 
 set(hidden_file_transfer_markers
+    "Sync requested."
     ".devocab"
     "Backup / Import / Export"
     "Export vocabulary database"
@@ -25,6 +26,9 @@ endforeach()
 set(required_unrelated_settings
     "Statistics"
     "Synchronization"
+    "appStateManager.syncStatus"
+    "appStateManager.syncError"
+    "appStateManager.syncBusy"
     "requestManualSync"
     "Danger zone"
 )

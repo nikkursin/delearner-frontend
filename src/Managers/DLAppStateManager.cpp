@@ -153,11 +153,16 @@ bool DLAppStateManager::openFreeCore()
             DLDatabaseManager::instance(),
             DLClientAuthService::defaultApiBaseUrl(),
             this);
+        connect(m_syncCoordinator.get(), &DLSyncCoordinator::syncInProgressChanged,
+                this, &DLAppStateManager::syncStatusChanged);
+        connect(m_syncCoordinator.get(), &DLSyncCoordinator::userFacingErrorChanged,
+                this, &DLAppStateManager::syncStatusChanged);
         connect(m_syncCoordinator.get(), &DLSyncCoordinator::syncFinished, this, [this](bool success) {
             handleSyncFinished(success);
         });
     }
 
+    emit syncStatusChanged();
     return true;
 }
 
@@ -286,6 +291,30 @@ void DLAppStateManager::registerAccount(const QString& email, const QString& pas
     m_authService->registerAccount(email, password);
 }
 
+bool DLAppStateManager::syncBusy() const
+{
+    return m_syncCoordinator && m_syncCoordinator->syncInProgress();
+}
+
+QString DLAppStateManager::syncError() const
+{
+    return m_syncCoordinator ? m_syncCoordinator->userFacingError() : QString();
+}
+
+QString DLAppStateManager::syncStatus() const
+{
+    if (syncBusy()) {
+        return tr("Syncing…");
+    }
+    if (!m_networkAvailable) {
+        return tr("Offline — sync resumes when connected.");
+    }
+    if (!m_authService || !m_authService->hasSessionCredentials() || !m_authService->hasRegisteredDevice()) {
+        return tr("Sign in to sync. Your changes remain on this device.");
+    }
+    return tr("Sync runs automatically.");
+}
+
 bool DLAppStateManager::requestManualSync()
 {
     const bool requested = requestActiveSync();
@@ -314,6 +343,7 @@ void DLAppStateManager::setNetworkAvailable(bool available)
     }
 
     m_networkAvailable = available;
+    emit syncStatusChanged();
     if (m_networkAvailable) {
         requestActiveSync();
     }
@@ -738,7 +768,7 @@ bool DLAppStateManager::requestActiveSync()
 void DLAppStateManager::handleSyncFinished(bool success)
 {
     if (m_freshInstallBootstrapInProgress) {
-        const QString syncError = m_syncCoordinator ? m_syncCoordinator->lastError() : QString();
+        const QString bootstrapError = tr("Could not prepare your vocabulary. Check your connection and sign in to try again.");
         m_freshInstallBootstrapInProgress = false;
         m_syncRequestedDuringCycle = false;
         if (success) {
@@ -752,7 +782,7 @@ void DLAppStateManager::handleSyncFinished(bool success)
         }
 
         setAuthBusy(false);
-        setLastError(syncError.isEmpty() ? QStringLiteral("Initial bootstrap failed.") : syncError);
+        setLastError(bootstrapError);
         discardFailedFreshInstallBootstrap();
         setAuthState(QStringLiteral("authentication_required"));
         navigateTo(AuthPage);
