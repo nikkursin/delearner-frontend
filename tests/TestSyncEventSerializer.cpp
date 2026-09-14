@@ -28,7 +28,7 @@ private:
 QString TestSyncEventSerializer::fixtureDir() const
 {
 #ifdef DELEARNER_ROOT_DIR
-    const QString configured = QDir(QStringLiteral(DELEARNER_ROOT_DIR)).filePath(QStringLiteral("contracts/fixtures/v1"));
+    const QString configured = QDir(QStringLiteral(DELEARNER_ROOT_DIR)).filePath(QStringLiteral("contracts/fixtures/v2"));
     if (QDir(configured).exists()) {
         return configured;
     }
@@ -36,7 +36,7 @@ QString TestSyncEventSerializer::fixtureDir() const
 
     QDir dir(QCoreApplication::applicationDirPath());
     for (int i = 0; i < 8; ++i) {
-        const QString candidate = dir.filePath(QStringLiteral("contracts/fixtures/v1"));
+        const QString candidate = dir.filePath(QStringLiteral("contracts/fixtures/v2"));
         if (QDir(candidate).exists()) {
             return candidate;
         }
@@ -79,10 +79,7 @@ void TestSyncEventSerializer::sharedFixturesRoundTripThroughSerializer()
 {
     QVERIFY2(!fixtureDir().isEmpty(), "Root contract fixture directory was not found from the test binary path.");
 
-    const QStringList files = {
-        QStringLiteral("word-and-group-events.json"),
-        QStringLiteral("review-settings-and-tombstone-events.json")
-    };
+    const QStringList files = {QStringLiteral("word-and-group-events.json")};
 
     for (const QString& fileName : files) {
         QString contractVersion;
@@ -133,14 +130,16 @@ void TestSyncEventSerializer::payloadFilteringExcludesLocalAndQuizHistoryFields(
     source.insert(QStringLiteral("german_word"), QStringLiteral("die Fahrkarte"));
     source.insert(QStringLiteral("normalized_german_word"), QStringLiteral("fahrkarte"));
     source.insert(QStringLiteral("article"), QStringLiteral("die"));
-    source.insert(QStringLiteral("part_of_speech"), QStringLiteral("Nomen"));
+    source.insert(QStringLiteral("part_of_speech"), QStringLiteral("noun"));
     source.insert(QStringLiteral("native_translation"), QStringLiteral("ticket"));
     source.insert(QStringLiteral("normalized_native_translation"), QStringLiteral("ticket"));
     source.insert(QStringLiteral("example_phrase_de"), QStringLiteral("Ich kaufe eine Fahrkarte."));
     source.insert(QStringLiteral("example_phrase_native"), QStringLiteral("I am buying a ticket."));
-    source.insert(QStringLiteral("group_id"), QStringLiteral("0b2cfd59-d17f-4772-9de0-7db26005f507"));
+    source.insert(QStringLiteral("group_ids"), QVariantList{QStringLiteral("0b2cfd59-d17f-4772-9de0-7db26005f507")});
     source.insert(QStringLiteral("notes"), QStringLiteral("Common travel vocabulary."));
+    source.insert(QStringLiteral("literal_translation"), QVariant());
     source.insert(QStringLiteral("plural_form"), QStringLiteral("die Fahrkarten"));
+    source.insert(QStringLiteral("praesens_third_person_form"), QVariant());
     source.insert(QStringLiteral("praeteritum_form"), QVariant());
     source.insert(QStringLiteral("partizip_ii_form"), QVariant());
     source.insert(QStringLiteral("positive_form"), QVariant());

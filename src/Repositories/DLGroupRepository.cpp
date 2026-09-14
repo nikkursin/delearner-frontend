@@ -40,7 +40,7 @@ DLWordGroup fetchGroupForOutbox(QSqlDatabase& db, QString* error, const QString&
 {
     QSqlQuery query(db);
     query.prepare(QStringLiteral(R"(
-        SELECT id, name, color_hex, created_at, updated_at, deleted_at, sync_id
+        SELECT id, name, color_hex, icon_key, created_at, updated_at, deleted_at, sync_id
         FROM groups
         WHERE sync_id = :sync_id %1;
     )").arg(includeDeleted ? QString() : QStringLiteral("AND deleted_at IS NULL")));
@@ -60,7 +60,7 @@ DLWordGroup fetchGroupForOutbox(QSqlDatabase& db, QString* error, const QString&
 QList<DLWord> fetchActiveWordsForGroup(QSqlDatabase& db, QString* error, const QString& groupSyncId)
 {
     QSqlQuery query(db);
-    query.prepare(QStringLiteral("SELECT %1 FROM %2 WHERE w.group_sync_id = :group_sync_id AND w.deleted_at IS NULL;")
+    query.prepare(QStringLiteral("SELECT %1 FROM %2 WHERE EXISTS (SELECT 1 FROM word_group_memberships m WHERE m.word_id = w.id AND m.group_sync_id = :group_sync_id) AND w.deleted_at IS NULL;")
                       .arg(DLWordRepository::wordSelectColumns(), DLWordRepository::wordFromClause()));
     query.bindValue(QStringLiteral(":group_sync_id"), groupSyncId);
     if (!execRepositoryQuery(query, error)) {
@@ -128,12 +128,13 @@ QString DLGroupRepository::insertGroup(const DLWordGroup& group)
     const bool success = m_database.transaction([&](QSqlDatabase& db, QString* error) {
         QSqlQuery query(db);
         query.prepare(QStringLiteral(R"(
-            INSERT INTO groups (sync_id, name, color_hex, created_at, updated_at)
-            VALUES (:sync_id, :name, :color_hex, :created_at, :updated_at);
+            INSERT INTO groups (sync_id, name, color_hex, icon_key, created_at, updated_at)
+            VALUES (:sync_id, :name, :color_hex, :icon_key, :created_at, :updated_at);
         )"));
         query.bindValue(QStringLiteral(":sync_id"), syncId);
         query.bindValue(QStringLiteral(":name"), group.name);
         query.bindValue(QStringLiteral(":color_hex"), group.colorHex.isEmpty() ? QStringLiteral("#3366CC") : group.colorHex);
+        query.bindValue(QStringLiteral(":icon_key"), group.iconKey.trimmed().isEmpty() ? QStringLiteral("default") : group.iconKey.trimmed());
         query.bindValue(QStringLiteral(":created_at"), now);
         query.bindValue(QStringLiteral(":updated_at"), now);
         if (!execRepositoryQuery(query, error)) {
@@ -145,6 +146,7 @@ QString DLGroupRepository::insertGroup(const DLWordGroup& group)
         stored.id = newId;
         stored.syncId = syncId;
         stored.colorHex = stored.colorHex.isEmpty() ? QStringLiteral("#3366CC") : stored.colorHex;
+        stored.iconKey = stored.iconKey.trimmed().isEmpty() ? QStringLiteral("default") : stored.iconKey.trimmed();
         stored.createdAt = now;
         stored.updatedAt = now;
         return m_database.recordSyncOutboxEvent(db, error, groupEvent(stored, QStringLiteral("create")));
@@ -168,6 +170,7 @@ bool DLGroupRepository::updateGroup(const DLWordGroup& group)
             UPDATE groups
             SET name = :name,
                 color_hex = :color_hex,
+                icon_key = :icon_key,
                 updated_at = :updated_at
             WHERE sync_id = :sync_id
               AND deleted_at IS NULL;
@@ -175,6 +178,7 @@ bool DLGroupRepository::updateGroup(const DLWordGroup& group)
         query.bindValue(QStringLiteral(":sync_id"), group.syncId);
         query.bindValue(QStringLiteral(":name"), group.name);
         query.bindValue(QStringLiteral(":color_hex"), group.colorHex.isEmpty() ? QStringLiteral("#3366CC") : group.colorHex);
+        query.bindValue(QStringLiteral(":icon_key"), group.iconKey.trimmed().isEmpty() ? QStringLiteral("default") : group.iconKey.trimmed());
         query.bindValue(QStringLiteral(":updated_at"), now);
         if (!execRepositoryQuery(query, error)) {
             return false;
@@ -230,18 +234,25 @@ bool DLGroupRepository::deleteGroup(const QString& syncId)
             return false;
         }
 
-        QSqlQuery unlinkWords(db);
-        unlinkWords.prepare(QStringLiteral(R"(
+        QSqlQuery unlinkMemberships(db);
+        unlinkMemberships.prepare(QStringLiteral("DELETE FROM word_group_memberships WHERE group_sync_id = :sync_id;"));
+        unlinkMemberships.bindValue(QStringLiteral(":sync_id"), syncId);
+        if (!execRepositoryQuery(unlinkMemberships, error)) {
+            return false;
+        }
+
+        QSqlQuery updateWords(db);
+        updateWords.prepare(QStringLiteral(R"(
             UPDATE words
-            SET group_id = NULL,
-                group_sync_id = NULL,
+            SET group_id = (SELECT m.group_id FROM word_group_memberships m WHERE m.word_id = words.id ORDER BY m.group_sync_id LIMIT 1),
+                group_sync_id = (SELECT m.group_sync_id FROM word_group_memberships m WHERE m.word_id = words.id ORDER BY m.group_sync_id LIMIT 1),
                 updated_at = :updated_at
-            WHERE group_sync_id = :sync_id
-              AND deleted_at IS NULL;
+            WHERE id IN (SELECT word_id FROM word_group_memberships WHERE group_sync_id = :sync_id)
+               OR group_sync_id = :sync_id;
         )"));
-        unlinkWords.bindValue(QStringLiteral(":sync_id"), syncId);
-        unlinkWords.bindValue(QStringLiteral(":updated_at"), now);
-        if (!execRepositoryQuery(unlinkWords, error)) {
+        updateWords.bindValue(QStringLiteral(":sync_id"), syncId);
+        updateWords.bindValue(QStringLiteral(":updated_at"), now);
+        if (!execRepositoryQuery(updateWords, error)) {
             return false;
         }
 
@@ -250,9 +261,31 @@ bool DLGroupRepository::deleteGroup(const QString& syncId)
         }
 
         for (DLWord& word : affectedWords) {
-            word.groupId = -1;
-            word.groupSyncId.clear();
+            const int index = word.groupSyncIds.indexOf(syncId);
+            if (index >= 0) {
+                word.groupSyncIds.removeAt(index);
+                if (index < word.groupIds.size()) {
+                    word.groupIds.removeAt(index);
+                }
+            }
+            word.groupId = word.groupIds.isEmpty() ? -1 : word.groupIds.first();
+            word.groupSyncId = word.groupSyncIds.isEmpty() ? QString() : word.groupSyncIds.first();
             word.updatedAt = now;
+            QSqlQuery refreshLegacyMembership(db);
+            refreshLegacyMembership.prepare(QStringLiteral(R"(
+                UPDATE words
+                SET group_id = :group_id,
+                    group_sync_id = :group_sync_id,
+                    updated_at = :updated_at
+                WHERE id = :word_id;
+            )"));
+            refreshLegacyMembership.bindValue(QStringLiteral(":group_id"), word.groupId >= 0 ? QVariant(word.groupId) : QVariant());
+            refreshLegacyMembership.bindValue(QStringLiteral(":group_sync_id"), word.groupSyncId.isEmpty() ? QVariant() : QVariant(word.groupSyncId));
+            refreshLegacyMembership.bindValue(QStringLiteral(":updated_at"), now);
+            refreshLegacyMembership.bindValue(QStringLiteral(":word_id"), word.id);
+            if (!execRepositoryQuery(refreshLegacyMembership, error)) {
+                return false;
+            }
             if (!m_database.recordSyncOutboxEvent(db, error, wordUpdateEvent(word))) {
                 return false;
             }
@@ -269,9 +302,9 @@ bool DLGroupRepository::deleteGroup(const QString& syncId)
 QList<DLWordGroup> DLGroupRepository::fetchAllGroups()
 {
     const QVariantList rows = m_database.selectRows(QStringLiteral(R"(
-        SELECT g.id, g.name, g.color_hex, g.created_at, g.updated_at, g.deleted_at,
+        SELECT g.id, g.name, g.color_hex, g.icon_key, g.created_at, g.updated_at, g.deleted_at,
                g.sync_id,
-               (SELECT COUNT(*) FROM words WHERE group_id = g.id AND deleted_at IS NULL) AS word_count
+               (SELECT COUNT(*) FROM word_group_memberships m JOIN words w ON w.id = m.word_id WHERE m.group_id = g.id AND w.deleted_at IS NULL) AS word_count
         FROM groups g
         WHERE g.deleted_at IS NULL
         ORDER BY g.name;
@@ -288,9 +321,9 @@ DLWordGroup DLGroupRepository::fetchGroupById(const QString& syncId)
 {
     const QVariantMap row = m_database.selectOneRow(
         QStringLiteral(R"(
-            SELECT g.id, g.name, g.color_hex, g.created_at, g.updated_at, g.deleted_at,
+            SELECT g.id, g.name, g.color_hex, g.icon_key, g.created_at, g.updated_at, g.deleted_at,
                    g.sync_id,
-                   (SELECT COUNT(*) FROM words WHERE group_id = g.id AND deleted_at IS NULL) AS word_count
+                   (SELECT COUNT(*) FROM word_group_memberships m JOIN words w ON w.id = m.word_id WHERE m.group_id = g.id AND w.deleted_at IS NULL) AS word_count
             FROM groups g
             WHERE g.sync_id = :sync_id
               AND g.deleted_at IS NULL;

@@ -10,6 +10,7 @@ struct DLNounForms
 
 struct DLVerbForms
 {
+    QString praesensThirdPersonForm;
     QString praeteritumForm;
     QString partizipIIForm;
 };

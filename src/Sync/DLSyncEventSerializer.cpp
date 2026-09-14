@@ -4,12 +4,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QRegularExpression>
 #include <QSet>
 #include <QTimeZone>
 #include <QUuid>
 
 namespace {
-const QString kContractVersion = QStringLiteral("1.0");
+const QString kContractVersion = QStringLiteral("2.0");
 
 const QSet<QString> kSyncableEntityTypes = {
     QStringLiteral("group"),
@@ -54,6 +55,29 @@ void setError(QString* error, const QString& message)
 QVariant nullableString(const QString& value)
 {
     return value.trimmed().isEmpty() ? QVariant() : QVariant(value.trimmed());
+}
+
+QString contractPartOfSpeech(const QString& value)
+{
+    const QString normalized = value.trimmed().toLower();
+    if (normalized == QStringLiteral("noun") || normalized == QStringLiteral("nomen")
+        || normalized == QStringLiteral("substantiv")) {
+        return QStringLiteral("noun");
+    }
+    if (normalized == QStringLiteral("verb")) {
+        return QStringLiteral("verb");
+    }
+    if (normalized == QStringLiteral("adjective") || normalized == QStringLiteral("adjektiv")
+        || normalized == QStringLiteral("adj")) {
+        return QStringLiteral("adjective");
+    }
+    if (normalized == QStringLiteral("adverb")) {
+        return QStringLiteral("adverb");
+    }
+    if (normalized == QStringLiteral("phrase")) {
+        return QStringLiteral("phrase");
+    }
+    return value.trimmed();
 }
 
 QVariant contractTimestamp(const QVariant& value)
@@ -221,6 +245,7 @@ QVariantMap DLSyncEventSerializer::payloadForGroup(const DLWordGroup& group, con
     payload.insert(QStringLiteral("ownerUserId"), ownerUserId);
     payload.insert(QStringLiteral("name"), group.name);
     payload.insert(QStringLiteral("color_hex"), group.colorHex);
+    payload.insert(QStringLiteral("icon_key"), group.iconKey.trimmed().isEmpty() ? QStringLiteral("default") : group.iconKey.trimmed());
     payload.insert(QStringLiteral("created_at"), group.createdAt);
     payload.insert(QStringLiteral("updated_at"), group.updatedAt);
     return canonicalPayloadForEntity(QStringLiteral("group"), payload);
@@ -234,14 +259,25 @@ QVariantMap DLSyncEventSerializer::payloadForWord(const DLWord& word, const QStr
     payload.insert(QStringLiteral("german_word"), word.germanWord);
     payload.insert(QStringLiteral("normalized_german_word"), word.normalizedGermanWord);
     payload.insert(QStringLiteral("article"), nullableString(word.article));
-    payload.insert(QStringLiteral("part_of_speech"), word.partOfSpeech);
+    payload.insert(QStringLiteral("part_of_speech"), contractPartOfSpeech(word.partOfSpeech));
     payload.insert(QStringLiteral("native_translation"), word.nativeTranslation);
     payload.insert(QStringLiteral("normalized_native_translation"), word.normalizedNativeTranslation);
     payload.insert(QStringLiteral("example_phrase_de"), nullableString(word.examplePhraseDe));
     payload.insert(QStringLiteral("example_phrase_native"), nullableString(word.examplePhraseNative));
-    payload.insert(QStringLiteral("group_id"), nullableString(word.groupSyncId));
+    QVariantList groupIds;
+    const QStringList memberships = word.groupSyncIds.isEmpty() && !word.groupSyncId.trimmed().isEmpty()
+        ? QStringList{word.groupSyncId.trimmed()}
+        : word.groupSyncIds;
+    for (const QString& groupId : memberships) {
+        if (!groupId.trimmed().isEmpty()) {
+            groupIds.append(groupId.trimmed());
+        }
+    }
+    payload.insert(QStringLiteral("group_ids"), groupIds);
     payload.insert(QStringLiteral("notes"), nullableString(word.notes));
+    payload.insert(QStringLiteral("literal_translation"), nullableString(word.literalTranslation));
     payload.insert(QStringLiteral("plural_form"), nullableString(word.nounForms.pluralForm));
+    payload.insert(QStringLiteral("praesens_third_person_form"), nullableString(word.verbForms.praesensThirdPersonForm));
     payload.insert(QStringLiteral("praeteritum_form"), nullableString(word.verbForms.praeteritumForm));
     payload.insert(QStringLiteral("partizip_ii_form"), nullableString(word.verbForms.partizipIIForm));
     payload.insert(QStringLiteral("positive_form"), nullableString(word.adjectiveForms.positiveForm));
@@ -374,6 +410,36 @@ bool DLSyncEventSerializer::validateEvent(const DLSyncEventEnvelope& event, QStr
     if (!containsAllFields(payload, payloadFieldsForEntity(event.entityType), error)) {
         return false;
     }
+    if (event.entityType == QStringLiteral("word")) {
+        const QVariantList groupIds = payload.value(QStringLiteral("group_ids")).toList();
+        if (groupIds.size() > 4) {
+            setError(error, QStringLiteral("Word group_ids exceeds the maximum of four memberships."));
+            return false;
+        }
+        QSet<QString> uniqueGroupIds;
+        for (const QVariant& value : groupIds) {
+            const QString groupId = value.toString().trimmed();
+            if (!isUuid(groupId) || uniqueGroupIds.contains(groupId.toLower())) {
+                setError(error, QStringLiteral("Word group_ids must contain unique UUIDs."));
+                return false;
+            }
+            uniqueGroupIds.insert(groupId.toLower());
+        }
+        const QSet<QString> partOfSpeechValues = {
+            QStringLiteral("noun"), QStringLiteral("verb"), QStringLiteral("adjective"),
+            QStringLiteral("adverb"), QStringLiteral("phrase")
+        };
+        if (!partOfSpeechValues.contains(payload.value(QStringLiteral("part_of_speech")).toString())) {
+            setError(error, QStringLiteral("Word part_of_speech is not a contract 2 value."));
+            return false;
+        }
+    } else if (event.entityType == QStringLiteral("group")) {
+        static const QRegularExpression iconKeyPattern(QStringLiteral("^[a-z0-9._-]+$"));
+        if (!iconKeyPattern.match(payload.value(QStringLiteral("icon_key")).toString()).hasMatch()) {
+            setError(error, QStringLiteral("Group icon_key is not a portable catalog key."));
+            return false;
+        }
+    }
     if (containsForbiddenField(payload)) {
         setError(error, QStringLiteral("Sync payload contains a local-only or quiz-history field."));
         return false;
@@ -400,6 +466,7 @@ QStringList DLSyncEventSerializer::payloadFieldsForEntity(const QString& entityT
             QStringLiteral("ownerUserId"),
             QStringLiteral("name"),
             QStringLiteral("color_hex"),
+            QStringLiteral("icon_key"),
             QStringLiteral("created_at"),
             QStringLiteral("updated_at")
         };
@@ -416,9 +483,11 @@ QStringList DLSyncEventSerializer::payloadFieldsForEntity(const QString& entityT
             QStringLiteral("normalized_native_translation"),
             QStringLiteral("example_phrase_de"),
             QStringLiteral("example_phrase_native"),
-            QStringLiteral("group_id"),
+            QStringLiteral("group_ids"),
             QStringLiteral("notes"),
+            QStringLiteral("literal_translation"),
             QStringLiteral("plural_form"),
+            QStringLiteral("praesens_third_person_form"),
             QStringLiteral("praeteritum_form"),
             QStringLiteral("partizip_ii_form"),
             QStringLiteral("positive_form"),

@@ -2,6 +2,7 @@
 #define DLWORD_H
 
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QtGlobal>
 
@@ -15,14 +16,17 @@ struct DLWord
     QString germanWord;
     QString normalizedGermanWord;
     QString article;
-    QString partOfSpeech = QStringLiteral("Andere");
+    QString partOfSpeech = QStringLiteral("phrase");
     QString nativeTranslation;
     QString normalizedNativeTranslation;
     QString examplePhraseDe;
     QString examplePhraseNative;
     int groupId = -1;
     QString groupSyncId;
+    QList<int> groupIds;
+    QStringList groupSyncIds;
     QString notes;
+    QString literalTranslation;
     qint64 createdAt = 0;
     qint64 updatedAt = 0;
     QVariant deletedAt;

@@ -100,6 +100,7 @@ void TestDatabaseManager::createTablesIfNeededCreatesRequiredTables()
         QStringLiteral("schema_version"),
         QStringLiteral("groups"),
         QStringLiteral("words"),
+        QStringLiteral("word_group_memberships"),
         QStringLiteral("word_review_stats"),
         QStringLiteral("noun_forms"),
         QStringLiteral("verb_forms"),
@@ -125,6 +126,8 @@ void TestDatabaseManager::createIndexesIfNeededCreatesExpectedIndexes()
         QStringLiteral("idx_words_sync_id"),
         QStringLiteral("idx_words_group_id"),
         QStringLiteral("idx_words_group_sync_id"),
+        QStringLiteral("idx_word_group_memberships_group_sync_id"),
+        QStringLiteral("idx_word_group_memberships_word_id"),
         QStringLiteral("idx_words_normalized_german"),
         QStringLiteral("idx_words_part_of_speech"),
         QStringLiteral("idx_words_unique_active_translation"),
@@ -147,17 +150,20 @@ void TestDatabaseManager::openDatabaseRecordsSqliteSchemaVersion()
     const QVariantMap row = DLDatabaseManager::instance().selectOneRow(
         QStringLiteral("SELECT major, minor FROM schema_version WHERE component = 'sqlite';"));
     QCOMPARE(row.value(QStringLiteral("major")).toInt(), 1);
-    QCOMPARE(row.value(QStringLiteral("minor")).toInt(), 3);
-    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("PRAGMA user_version;")), 1003);
+    QCOMPARE(row.value(QStringLiteral("minor")).toInt(), 4);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("PRAGMA user_version;")), 1004);
 }
 
 void TestDatabaseManager::cleanDatabaseCreatesUuidIdentityColumns()
 {
     QVERIFY(columnExists(QStringLiteral("groups"), QStringLiteral("sync_id")));
     QVERIFY(columnExists(QStringLiteral("groups"), QStringLiteral("deleted_at")));
+    QVERIFY(columnExists(QStringLiteral("groups"), QStringLiteral("icon_key")));
     QVERIFY(columnExists(QStringLiteral("words"), QStringLiteral("sync_id")));
     QVERIFY(columnExists(QStringLiteral("words"), QStringLiteral("group_sync_id")));
+    QVERIFY(columnExists(QStringLiteral("words"), QStringLiteral("literal_translation")));
     QVERIFY(columnExists(QStringLiteral("word_review_stats"), QStringLiteral("word_sync_id")));
+    QVERIFY(columnExists(QStringLiteral("verb_forms"), QStringLiteral("praesens_third_person_form")));
 }
 
 void TestDatabaseManager::cleanDatabaseCreatesSyncOutboxSchema()
@@ -412,7 +418,7 @@ void TestDatabaseManager::openDatabaseMigratesLegacySchema()
     QVERIFY(tableExists(QStringLiteral("sync_outbox_events")));
     QVERIFY(tableExists(QStringLiteral("sync_acknowledged_event_diagnostics")));
     QVERIFY(tableExists(QStringLiteral("sync_pull_cursor")));
-    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("PRAGMA user_version;")), 1003);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("PRAGMA user_version;")), 1004);
 }
 
 void TestDatabaseManager::deleteAllDataRemovesStoredData()

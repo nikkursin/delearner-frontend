@@ -79,6 +79,12 @@ void TestTransactionalOutbox::wordInsertCreatesContractOutboxEvent()
              DLTestSupport::testUserId());
     QCOMPARE(envelope.value(QStringLiteral("payload")).toObject().value(QStringLiteral("ownerUserId")).toString(),
              DLTestSupport::testUserId());
+    const QJsonObject payload = envelope.value(QStringLiteral("payload")).toObject();
+    QVERIFY(payload.contains(QStringLiteral("group_ids")));
+    QVERIFY(payload.value(QStringLiteral("group_ids")).toArray().isEmpty());
+    QVERIFY(payload.contains(QStringLiteral("literal_translation")));
+    QVERIFY(payload.contains(QStringLiteral("praesens_third_person_form")));
+    QVERIFY(!payload.contains(QStringLiteral("group_id")));
 }
 
 void TestTransactionalOutbox::domainMutationRollsBackWhenOutboxWriteFails()

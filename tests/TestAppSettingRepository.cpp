@@ -54,7 +54,7 @@ private slots:
         QVERIFY(settings.setSetting("learning.native_language", "fr"));
         const auto pending = db.selectOneRow("SELECT event_id, envelope_json FROM sync_outbox_events ORDER BY rowid DESC LIMIT 1");
         QString error;
-        auto event = DLSyncEventSerializer::parseContractJson(original.value("envelope_json").toString().toUtf8(), "1.0", &error);
+        auto event = DLSyncEventSerializer::parseContractJson(original.value("envelope_json").toString().toUtf8(), DLSyncEventSerializer::contractVersion(), &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         const QString canonicalId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         auto body = event.payload;
@@ -79,7 +79,7 @@ private slots:
         QVERIFY(settings.setSetting("learning.native_language", "en"));
         const auto original = db.selectOneRow("SELECT event_id, envelope_json FROM sync_outbox_events");
         QString error;
-        const auto event = DLSyncEventSerializer::parseContractJson(original.value("envelope_json").toString().toUtf8(), "1.0", &error);
+        const auto event = DLSyncEventSerializer::parseContractJson(original.value("envelope_json").toString().toUtf8(), DLSyncEventSerializer::contractVersion(), &error);
         QVERIFY(error.isEmpty());
         const QString canonicalId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         const auto tombstone = DLSyncEventSerializer::tombstoneForEntity("app_setting", canonicalId,
@@ -107,7 +107,7 @@ private slots:
         QVERIFY(settings.setSetting("learning.native_language", "offline"));
         const auto saved = db.selectOneRow("SELECT envelope_json FROM sync_outbox_events");
         QString error;
-        auto event = DLSyncEventSerializer::parseContractJson(saved.value("envelope_json").toString().toUtf8(), "1.0", &error);
+        auto event = DLSyncEventSerializer::parseContractJson(saved.value("envelope_json").toString().toUtf8(), DLSyncEventSerializer::contractVersion(), &error);
         QVERIFY(error.isEmpty());
         event.entityId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         event.payload["id"] = event.entityId;

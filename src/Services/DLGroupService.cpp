@@ -14,7 +14,7 @@ QVariantList DLGroupService::availableGroups()
     return m_database.fetchAllGroups();
 }
 
-QString DLGroupService::createGroup(const QString& name, const QString& colorHex)
+QString DLGroupService::createGroup(const QString& name, const QString& colorHex, const QString& iconKey)
 {
     const QString trimmedName = name.trimmed();
     if (trimmedName.isEmpty()) {
@@ -23,12 +23,12 @@ QString DLGroupService::createGroup(const QString& name, const QString& colorHex
         return {};
     }
 
-    const QString newId = m_database.insertGroup(trimmedName, normalizedColor(colorHex));
+    const QString newId = m_database.insertGroup(trimmedName, normalizedColor(colorHex), iconKey.trimmed());
     m_lastError = newId.isEmpty() ? m_database.lastError() : QString();
     return newId;
 }
 
-bool DLGroupService::updateGroup(const QString& syncId, const QString& name, const QString& colorHex)
+bool DLGroupService::updateGroup(const QString& syncId, const QString& name, const QString& colorHex, const QString& iconKey)
 {
     if (syncId.trimmed().isEmpty()) {
         m_lastError = QStringLiteral("Invalid group id.");
@@ -43,7 +43,7 @@ bool DLGroupService::updateGroup(const QString& syncId, const QString& name, con
         return false;
     }
 
-    const bool success = m_database.updateGroup(syncId.trimmed(), trimmedName, normalizedColor(colorHex));
+    const bool success = m_database.updateGroup(syncId.trimmed(), trimmedName, normalizedColor(colorHex), iconKey.trimmed());
     m_lastError = success ? QString() : m_database.lastError();
     return success;
 }

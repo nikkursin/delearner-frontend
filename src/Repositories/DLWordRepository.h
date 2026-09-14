@@ -2,6 +2,7 @@
 #define DLWORDREPOSITORY_H
 
 #include <QList>
+#include <QPair>
 #include <QString>
 #include <QVariantMap>
 
@@ -33,6 +34,10 @@ private:
     QList<DLWord> fetchWords(const QString& sql, const QVariantMap& args);
     int localWordIdForSyncId(QSqlDatabase& db, QString* error, const QString& syncId);
     int localGroupIdForSyncId(QSqlDatabase& db, QString* error, const QString& syncId);
+    bool resolveMemberships(QSqlDatabase& db, QString* error, const DLWord& word,
+                            QList<QPair<int, QString>>* memberships);
+    bool saveMemberships(QSqlDatabase& db, QString* error, int wordId,
+                         const QList<QPair<int, QString>>& memberships);
     bool saveForms(QSqlDatabase& db, QString* error, int wordId, const DLWord& word);
     bool createPhraseFromExample(QSqlDatabase& db, QString* error, const DLWord& word, DLWord* createdPhrase = nullptr);
     bool bindAndExec(QSqlQuery& query, QString* error);

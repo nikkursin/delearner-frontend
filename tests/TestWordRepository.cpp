@@ -35,13 +35,16 @@ private slots:
     void sortModesWork();
     void insertingWordWithGroupStoresRelation();
     void deletingGroupSetsRelatedWordGroupIdToNull();
+    void multiGroupMembershipCardinalityAndDeduplication();
+    void deletingOneGroupPreservesWordAndOtherMemberships();
+    void newFieldsRoundTripWithoutLoss();
 
 private:
     QString m_dbPath;
 
     static DLWord word(const QString& german,
                        const QString& native,
-                       const QString& partOfSpeech = QStringLiteral("Andere"),
+                       const QString& partOfSpeech = QStringLiteral("phrase"),
                        const QString& article = QString(),
                        const QString& groupId = QString());
 };
@@ -297,6 +300,77 @@ void TestWordRepository::deletingGroupSetsRelatedWordGroupIdToNull()
 
     QVERIFY2(groups.deleteGroup(groupId), qPrintable(DLDatabaseManager::instance().lastError()));
     QVERIFY(repository.fetchWordById(wordId).groupSyncId.isEmpty());
+}
+
+void TestWordRepository::multiGroupMembershipCardinalityAndDeduplication()
+{
+    DLGroupRepository groups(DLDatabaseManager::instance());
+    QStringList groupIds;
+    for (int i = 0; i < 5; ++i) {
+        DLWordGroup group;
+        group.name = QStringLiteral("Group %1").arg(i);
+        groupIds.append(groups.insertGroup(group));
+    }
+
+    DLWordRepository words(DLDatabaseManager::instance());
+    DLWord fourGroups = word(QStringLiteral("fahren"), QStringLiteral("travel"), QStringLiteral("Verb"));
+    fourGroups.groupSyncIds = groupIds.mid(0, 4);
+    fourGroups.groupSyncIds.append(groupIds.first());
+    const QString wordId = words.insertWord(fourGroups);
+    QVERIFY2(!wordId.isEmpty(), qPrintable(DLDatabaseManager::instance().lastError()));
+    QCOMPARE(words.fetchWordById(wordId).groupSyncIds.size(), 4);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM word_group_memberships WHERE word_id = (SELECT id FROM words WHERE sync_id = :word_id);"),
+                 {{QStringLiteral(":word_id"), wordId}}),
+             4);
+
+    DLWord tooMany = word(QStringLiteral("laufen"), QStringLiteral("run"), QStringLiteral("Verb"));
+    tooMany.groupSyncIds = groupIds;
+    QVERIFY(words.insertWord(tooMany).isEmpty());
+    QVERIFY(DLDatabaseManager::instance().lastError().contains(QStringLiteral("at most four")));
+    QCOMPARE(words.getWordCount(), 1);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events WHERE entity_type = 'word';")),
+             1);
+}
+
+void TestWordRepository::deletingOneGroupPreservesWordAndOtherMemberships()
+{
+    DLGroupRepository groups(DLDatabaseManager::instance());
+    DLWordGroup first;
+    first.name = QStringLiteral("First");
+    DLWordGroup second;
+    second.name = QStringLiteral("Second");
+    const QString firstId = groups.insertGroup(first);
+    const QString secondId = groups.insertGroup(second);
+
+    DLWord value = word(QStringLiteral("Zug"), QStringLiteral("train"), QStringLiteral("Nomen"), QStringLiteral("der"));
+    value.groupSyncIds = {firstId, secondId};
+    DLWordRepository words(DLDatabaseManager::instance());
+    const QString wordId = words.insertWord(value);
+
+    QVERIFY2(groups.deleteGroup(firstId), qPrintable(DLDatabaseManager::instance().lastError()));
+    const DLWord stored = words.fetchWordById(wordId);
+    QCOMPARE(stored.syncId, wordId);
+    QCOMPARE(stored.groupSyncIds, QStringList{secondId});
+}
+
+void TestWordRepository::newFieldsRoundTripWithoutLoss()
+{
+    DLWord value = word(QStringLiteral("fahren"), QStringLiteral("travel"), QStringLiteral("Verb"));
+    value.notes = QStringLiteral("memo");
+    value.literalTranslation = QStringLiteral("literal");
+    value.verbForms.praesensThirdPersonForm = QStringLiteral("fährt");
+    value.verbForms.praeteritumForm = QStringLiteral("fuhr");
+    value.verbForms.partizipIIForm = QStringLiteral("gefahren");
+
+    DLWordRepository words(DLDatabaseManager::instance());
+    const DLWord stored = words.fetchWordById(words.insertWord(value));
+    QCOMPARE(stored.notes, value.notes);
+    QCOMPARE(stored.literalTranslation, value.literalTranslation);
+    QCOMPARE(stored.verbForms.praesensThirdPersonForm, value.verbForms.praesensThirdPersonForm);
+    QCOMPARE(stored.verbForms.praeteritumForm, value.verbForms.praeteritumForm);
+    QCOMPARE(stored.verbForms.partizipIIForm, value.verbForms.partizipIIForm);
 }
 
 QTEST_MAIN(TestWordRepository)

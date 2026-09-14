@@ -2,6 +2,7 @@
 #define DLWORDSERVICE_H
 
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -24,6 +25,7 @@ public:
 private:
     QString trimmedStringValue(const QVariantMap& wordData, const QString& key) const;
     QString groupSyncIdFromWordData(const QVariantMap& wordData) const;
+    QStringList groupSyncIdsFromWordData(const QVariantMap& wordData) const;
     QVariantList sortedWords(const QVariantList& words, const QString& sortMode) const;
 
     DLDatabaseManager& m_database;

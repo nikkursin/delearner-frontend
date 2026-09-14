@@ -23,6 +23,7 @@ private slots:
     void updateGroupChangesNameAndColor();
     void deleteGroupTombstonesGroup();
     void wordCountPerGroupWorks();
+    void iconKeyRoundTrips();
 
 private:
     QString m_dbPath;
@@ -139,6 +140,16 @@ void TestGroupRepository::wordCountPerGroupWorks()
                                                      QString(), QString(), groupId).length() > 0);
 
     QCOMPARE(repository.fetchGroupById(groupId).wordCount, 2);
+}
+
+void TestGroupRepository::iconKeyRoundTrips()
+{
+    DLGroupRepository repository(DLDatabaseManager::instance());
+    DLWordGroup group;
+    group.name = QStringLiteral("Travel");
+    group.iconKey = QStringLiteral("train");
+    const QString groupId = repository.insertGroup(group);
+    QCOMPARE(repository.fetchGroupById(groupId).iconKey, QStringLiteral("train"));
 }
 
 QTEST_MAIN(TestGroupRepository)

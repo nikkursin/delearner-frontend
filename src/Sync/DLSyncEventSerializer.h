@@ -12,7 +12,7 @@
 
 struct DLSyncEventEnvelope
 {
-    QString contractVersion = QStringLiteral("1.0");
+    QString contractVersion = QStringLiteral("2.0");
     QString eventId;
     QString deviceId;
     QString entityType;

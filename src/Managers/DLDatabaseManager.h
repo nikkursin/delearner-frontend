@@ -71,10 +71,12 @@ public:
     static QVariant nullVariant();
 
     QString insertGroup(const QString& name,
-                        const QString& colorHex = QStringLiteral("#3366CC"));
+                        const QString& colorHex = QStringLiteral("#3366CC"),
+                        const QString& iconKey = QStringLiteral("default"));
     bool updateGroup(const QString& syncId,
                      const QString& name,
-                     const QString& colorHex);
+                     const QString& colorHex,
+                     const QString& iconKey = QStringLiteral("default"));
     bool deleteGroup(const QString& syncId);
     QVariantList fetchAllGroups();
     QVariantMap fetchGroupById(const QString& syncId);
@@ -92,7 +94,11 @@ public:
                        const QString& partizipIIForm = QString(),
                        const QString& positiveForm = QString(),
                        const QString& comparativeForm = QString(),
-                       const QString& superlativeForm = QString());
+                       const QString& superlativeForm = QString(),
+                       const QStringList& groupSyncIds = {},
+                       const QString& notes = QString(),
+                       const QString& literalTranslation = QString(),
+                       const QString& praesensThirdPersonForm = QString());
 
     bool updateWord(const QString& syncId,
                     const QString& germanWord,
@@ -107,7 +113,11 @@ public:
                     const QString& partizipIIForm = QString(),
                     const QString& positiveForm = QString(),
                     const QString& comparativeForm = QString(),
-                    const QString& superlativeForm = QString());
+                    const QString& superlativeForm = QString(),
+                    const QStringList& groupSyncIds = {},
+                    const QString& notes = QString(),
+                    const QString& literalTranslation = QString(),
+                    const QString& praesensThirdPersonForm = QString());
 
     bool deleteWord(const QString& syncId);
     QVariantMap fetchWordById(const QString& syncId);

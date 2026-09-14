@@ -16,6 +16,29 @@ QVariant nullableString(const QString& value)
 {
     return value.isEmpty() ? QVariant() : QVariant(value);
 }
+
+QStringList stringList(const QVariantMap& map, const QString& listKey, const QString& csvKey)
+{
+    QStringList values;
+    const QVariant value = map.value(listKey);
+    if (value.metaType().id() == QMetaType::QVariantList || value.metaType().id() == QMetaType::QStringList) {
+        for (const QVariant& item : value.toList()) {
+            const QString text = item.toString().trimmed();
+            if (!text.isEmpty() && !values.contains(text)) {
+                values.append(text);
+            }
+        }
+        return values;
+    }
+
+    for (const QString& item : map.value(csvKey).toString().split(QLatin1Char('|'), Qt::SkipEmptyParts)) {
+        const QString text = item.trimmed();
+        if (!text.isEmpty() && !values.contains(text)) {
+            values.append(text);
+        }
+    }
+    return values;
+}
 }
 
 DLWord DLModelMappers::wordFromMap(const QVariantMap& map)
@@ -26,14 +49,28 @@ DLWord DLModelMappers::wordFromMap(const QVariantMap& map)
     word.germanWord = map.value(QStringLiteral("german_word")).toString();
     word.normalizedGermanWord = map.value(QStringLiteral("normalized_german_word")).toString();
     word.article = map.value(QStringLiteral("article")).toString();
-    word.partOfSpeech = map.value(QStringLiteral("part_of_speech"), QStringLiteral("Andere")).toString();
+    word.partOfSpeech = map.value(QStringLiteral("part_of_speech"), QStringLiteral("phrase")).toString();
     word.nativeTranslation = map.value(QStringLiteral("native_translation")).toString();
     word.normalizedNativeTranslation = map.value(QStringLiteral("normalized_native_translation")).toString();
     word.examplePhraseDe = map.value(QStringLiteral("example_phrase_de")).toString();
     word.examplePhraseNative = map.value(QStringLiteral("example_phrase_native")).toString();
     word.groupId = nullableInt(map.value(QStringLiteral("group_id")));
     word.groupSyncId = map.value(QStringLiteral("group_sync_id"), map.value(QStringLiteral("groupSyncId"))).toString();
+    word.groupSyncIds = stringList(map, QStringLiteral("group_ids"), QStringLiteral("group_sync_ids_csv"));
+    if (word.groupSyncIds.isEmpty() && !word.groupSyncId.isEmpty()) {
+        word.groupSyncIds.append(word.groupSyncId);
+    }
+    for (const QString& id : map.value(QStringLiteral("group_local_ids_csv")).toString().split(QLatin1Char('|'), Qt::SkipEmptyParts)) {
+        word.groupIds.append(id.toInt());
+    }
+    if (word.groupId < 0 && !word.groupIds.isEmpty()) {
+        word.groupId = word.groupIds.first();
+    }
+    if (word.groupSyncId.isEmpty() && !word.groupSyncIds.isEmpty()) {
+        word.groupSyncId = word.groupSyncIds.first();
+    }
     word.notes = map.value(QStringLiteral("notes")).toString();
+    word.literalTranslation = map.value(QStringLiteral("literal_translation")).toString();
     word.createdAt = map.value(QStringLiteral("created_at")).toLongLong();
     word.updatedAt = map.value(QStringLiteral("updated_at")).toLongLong();
     word.deletedAt = map.value(QStringLiteral("deleted_at"));
@@ -50,6 +87,7 @@ DLWord DLModelMappers::wordFromMap(const QVariantMap& map)
 
     word.nounForms.pluralForm = map.value(QStringLiteral("plural_form")).toString();
     word.verbForms.praeteritumForm = map.value(QStringLiteral("praeteritum_form")).toString();
+    word.verbForms.praesensThirdPersonForm = map.value(QStringLiteral("praesens_third_person_form")).toString();
     word.verbForms.partizipIIForm = map.value(QStringLiteral("partizip_ii_form")).toString();
     word.adjectiveForms.positiveForm = map.value(QStringLiteral("positive_form")).toString();
     word.adjectiveForms.comparativeForm = map.value(QStringLiteral("comparative_form")).toString();
@@ -77,7 +115,15 @@ QVariantMap DLModelMappers::wordToMap(const DLWord& word)
     map.insert(QStringLiteral("local_group_id"), word.groupId >= 0 ? QVariant(word.groupId) : QVariant());
     map.insert(QStringLiteral("group_sync_id"), nullableString(word.groupSyncId));
     map.insert(QStringLiteral("groupSyncId"), nullableString(word.groupSyncId));
+    QVariantList groupIds;
+    for (const QString& id : word.groupSyncIds) {
+        groupIds.append(id);
+    }
+    map.insert(QStringLiteral("group_ids"), groupIds);
+    map.insert(QStringLiteral("groupIds"), groupIds);
     map.insert(QStringLiteral("notes"), nullableString(word.notes));
+    map.insert(QStringLiteral("literal_translation"), nullableString(word.literalTranslation));
+    map.insert(QStringLiteral("literalTranslation"), nullableString(word.literalTranslation));
     map.insert(QStringLiteral("created_at"), word.createdAt);
     map.insert(QStringLiteral("updated_at"), word.updatedAt);
     map.insert(QStringLiteral("deleted_at"), word.deletedAt);
@@ -91,6 +137,8 @@ QVariantMap DLModelMappers::wordToMap(const DLWord& word)
 
     map.insert(QStringLiteral("plural_form"), nullableString(word.nounForms.pluralForm));
     map.insert(QStringLiteral("pluralForm"), nullableString(word.nounForms.pluralForm));
+    map.insert(QStringLiteral("praesens_third_person_form"), nullableString(word.verbForms.praesensThirdPersonForm));
+    map.insert(QStringLiteral("praesensThirdPersonForm"), nullableString(word.verbForms.praesensThirdPersonForm));
     map.insert(QStringLiteral("praeteritum_form"), nullableString(word.verbForms.praeteritumForm));
     map.insert(QStringLiteral("praeteritumForm"), nullableString(word.verbForms.praeteritumForm));
     map.insert(QStringLiteral("partizip_ii_form"), nullableString(word.verbForms.partizipIIForm));
@@ -120,6 +168,7 @@ DLWordGroup DLModelMappers::groupFromMap(const QVariantMap& map)
     group.syncId = map.value(QStringLiteral("sync_id"), map.value(QStringLiteral("syncId"))).toString();
     group.name = map.value(QStringLiteral("name")).toString();
     group.colorHex = map.value(QStringLiteral("color_hex"), QStringLiteral("#3366CC")).toString();
+    group.iconKey = map.value(QStringLiteral("icon_key"), QStringLiteral("default")).toString();
     group.createdAt = map.value(QStringLiteral("created_at")).toLongLong();
     group.updatedAt = map.value(QStringLiteral("updated_at")).toLongLong();
     group.deletedAt = map.value(QStringLiteral("deleted_at"));
@@ -136,6 +185,7 @@ QVariantMap DLModelMappers::groupToMap(const DLWordGroup& group)
     map.insert(QStringLiteral("syncId"), nullableString(group.syncId));
     map.insert(QStringLiteral("name"), group.name);
     map.insert(QStringLiteral("color_hex"), group.colorHex);
+    map.insert(QStringLiteral("icon_key"), group.iconKey);
     map.insert(QStringLiteral("created_at"), group.createdAt);
     map.insert(QStringLiteral("updated_at"), group.updatedAt);
     map.insert(QStringLiteral("deleted_at"), group.deletedAt);

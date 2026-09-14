@@ -11,6 +11,7 @@ struct DLWordGroup
     QString syncId;
     QString name;
     QString colorHex = QStringLiteral("#3366CC");
+    QString iconKey = QStringLiteral("default");
     qint64 createdAt = 0;
     qint64 updatedAt = 0;
     QVariant deletedAt;

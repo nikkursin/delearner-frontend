@@ -26,7 +26,11 @@ QString DLWordService::createWord(const QVariantMap& wordData)
         trimmedStringValue(wordData, QStringLiteral("partizip_ii_form")),
         trimmedStringValue(wordData, QStringLiteral("positive_form")),
         trimmedStringValue(wordData, QStringLiteral("comparative_form")),
-        trimmedStringValue(wordData, QStringLiteral("superlative_form")));
+        trimmedStringValue(wordData, QStringLiteral("superlative_form")),
+        groupSyncIdsFromWordData(wordData),
+        trimmedStringValue(wordData, QStringLiteral("notes")),
+        trimmedStringValue(wordData, QStringLiteral("literal_translation")),
+        trimmedStringValue(wordData, QStringLiteral("praesens_third_person_form")));
 
     m_lastError = newId.isEmpty() ? m_database.lastError() : QString();
     return newId;
@@ -54,7 +58,11 @@ bool DLWordService::updateWord(const QString& syncId, const QVariantMap& wordDat
         trimmedStringValue(wordData, QStringLiteral("partizip_ii_form")),
         trimmedStringValue(wordData, QStringLiteral("positive_form")),
         trimmedStringValue(wordData, QStringLiteral("comparative_form")),
-        trimmedStringValue(wordData, QStringLiteral("superlative_form")));
+        trimmedStringValue(wordData, QStringLiteral("superlative_form")),
+        groupSyncIdsFromWordData(wordData),
+        trimmedStringValue(wordData, QStringLiteral("notes")),
+        trimmedStringValue(wordData, QStringLiteral("literal_translation")),
+        trimmedStringValue(wordData, QStringLiteral("praesens_third_person_form")));
 
     m_lastError = success ? QString() : m_database.lastError();
     return success;
@@ -119,6 +127,8 @@ QString DLWordService::trimmedStringValue(const QVariantMap& wordData, const QSt
     static const QVariantMap camelCaseAliases = {
         { QStringLiteral("sync_id"), QStringLiteral("syncId") },
         { QStringLiteral("plural_form"), QStringLiteral("pluralForm") },
+        { QStringLiteral("literal_translation"), QStringLiteral("literalTranslation") },
+        { QStringLiteral("praesens_third_person_form"), QStringLiteral("praesensThirdPersonForm") },
         { QStringLiteral("praeteritum_form"), QStringLiteral("praeteritumForm") },
         { QStringLiteral("partizip_ii_form"), QStringLiteral("partizipIIForm") },
         { QStringLiteral("positive_form"), QStringLiteral("positiveForm") },
@@ -141,6 +151,27 @@ QString DLWordService::groupSyncIdFromWordData(const QVariantMap& wordData) cons
     }
 
     return value.toString().trimmed();
+}
+
+QStringList DLWordService::groupSyncIdsFromWordData(const QVariantMap& wordData) const
+{
+    const QVariant value = wordData.contains(QStringLiteral("group_ids"))
+        ? wordData.value(QStringLiteral("group_ids"))
+        : wordData.value(QStringLiteral("groupIds"));
+    QStringList ids;
+    for (const QVariant& item : value.toList()) {
+        const QString id = item.toString().trimmed();
+        if (!id.isEmpty() && !ids.contains(id)) {
+            ids.append(id);
+        }
+    }
+    if (ids.isEmpty()) {
+        const QString legacyId = groupSyncIdFromWordData(wordData);
+        if (!legacyId.isEmpty()) {
+            ids.append(legacyId);
+        }
+    }
+    return ids;
 }
 
 QVariantList DLWordService::sortedWords(const QVariantList& words, const QString& sortMode) const

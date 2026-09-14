@@ -3,6 +3,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSet>
 #include <QUuid>
 
 #include "DLDatabaseManager.h"
@@ -49,8 +50,11 @@ QString DLWordRepository::wordSelectColumns()
         "w.id, w.sync_id, w.sync_id AS syncId, "
         "w.german_word, w.normalized_german_word, w.article, w.part_of_speech, "
         "w.native_translation, w.normalized_native_translation, "
-        "w.example_phrase_de, w.example_phrase_native, w.group_id, w.group_sync_id, w.group_sync_id AS groupSyncId, w.notes, "
+        "w.example_phrase_de, w.example_phrase_native, w.group_id, w.group_sync_id, w.group_sync_id AS groupSyncId, w.notes, w.literal_translation, "
+        "(SELECT GROUP_CONCAT(m.group_id, '|') FROM word_group_memberships m WHERE m.word_id = w.id) AS group_local_ids_csv, "
+        "(SELECT GROUP_CONCAT(m.group_sync_id, '|') FROM word_group_memberships m WHERE m.word_id = w.id) AS group_sync_ids_csv, "
         "nf.plural_form, nf.plural_form AS pluralForm, "
+        "vf.praesens_third_person_form, vf.praesens_third_person_form AS praesensThirdPersonForm, "
         "vf.praeteritum_form, vf.praeteritum_form AS praeteritumForm, "
         "vf.partizip_ii_form, vf.partizip_ii_form AS partizipIIForm, "
         "af.positive_form, af.positive_form AS positiveForm, "
@@ -92,13 +96,13 @@ QString DLWordRepository::insertWord(const DLWord& word)
             : word.syncId.trimmed();
         newSyncId = syncId;
         QString groupSyncId = word.groupSyncId.trimmed();
-        int groupId = -1;
-        if (!groupSyncId.isEmpty()) {
-            groupId = localGroupIdForSyncId(db, error, groupSyncId);
-            if (groupId < 0) {
-                return false;
-            }
-        } else if (word.groupId >= 0) {
+        QList<QPair<int, QString>> memberships;
+        if (!resolveMemberships(db, error, word, &memberships)) {
+            return false;
+        }
+        int groupId = memberships.isEmpty() ? -1 : memberships.first().first;
+        groupSyncId = memberships.isEmpty() ? QString() : memberships.first().second;
+        if (memberships.isEmpty() && word.groupId >= 0) {
             QSqlQuery groupQuery(db);
             groupQuery.prepare(QStringLiteral("SELECT sync_id FROM groups WHERE id = :id;"));
             groupQuery.bindValue(QStringLiteral(":id"), word.groupId);
@@ -116,18 +120,18 @@ QString DLWordRepository::insertWord(const DLWord& word)
                 (sync_id, german_word, normalized_german_word, article, part_of_speech,
                  native_translation, normalized_native_translation,
                  example_phrase_de, example_phrase_native, group_id, group_sync_id,
-                 notes, created_at, updated_at, deleted_at)
+                 notes, literal_translation, created_at, updated_at, deleted_at)
             VALUES
                 (:sync_id, :german_word, :normalized_german_word, :article, :part_of_speech,
                  :native_translation, :normalized_native_translation,
                  :example_phrase_de, :example_phrase_native, :group_id, :group_sync_id,
-                 :notes, :created_at, :updated_at, NULL);
+                 :notes, :literal_translation, :created_at, :updated_at, NULL);
         )"));
         query.bindValue(QStringLiteral(":sync_id"), syncId);
         query.bindValue(QStringLiteral(":german_word"), word.germanWord);
         query.bindValue(QStringLiteral(":normalized_german_word"), DLDatabaseManager::normalizedText(word.germanWord));
         query.bindValue(QStringLiteral(":article"), word.article.trimmed().isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(word.article.trimmed()));
-        query.bindValue(QStringLiteral(":part_of_speech"), word.partOfSpeech.trimmed().isEmpty() ? QStringLiteral("Andere") : word.partOfSpeech.trimmed());
+        query.bindValue(QStringLiteral(":part_of_speech"), word.partOfSpeech.trimmed().isEmpty() ? QStringLiteral("phrase") : word.partOfSpeech.trimmed());
         query.bindValue(QStringLiteral(":native_translation"), word.nativeTranslation);
         query.bindValue(QStringLiteral(":normalized_native_translation"), DLDatabaseManager::normalizedText(word.nativeTranslation));
         query.bindValue(QStringLiteral(":example_phrase_de"), word.examplePhraseDe.trimmed().isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(word.examplePhraseDe.trimmed()));
@@ -135,6 +139,7 @@ QString DLWordRepository::insertWord(const DLWord& word)
         query.bindValue(QStringLiteral(":group_id"), groupId >= 0 ? QVariant(groupId) : DLDatabaseManager::nullVariant());
         query.bindValue(QStringLiteral(":group_sync_id"), groupSyncId.isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(groupSyncId));
         query.bindValue(QStringLiteral(":notes"), word.notes.trimmed().isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(word.notes.trimmed()));
+        query.bindValue(QStringLiteral(":literal_translation"), word.literalTranslation.trimmed().isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(word.literalTranslation.trimmed()));
         query.bindValue(QStringLiteral(":created_at"), now);
         query.bindValue(QStringLiteral(":updated_at"), now);
 
@@ -143,6 +148,9 @@ QString DLWordRepository::insertWord(const DLWord& word)
         }
 
         newId = static_cast<int>(query.lastInsertId().toLongLong());
+        if (!saveMemberships(db, error, newId, memberships)) {
+            return false;
+        }
 
         QSqlQuery stats(db);
         stats.prepare(QStringLiteral(R"(
@@ -167,9 +175,15 @@ QString DLWordRepository::insertWord(const DLWord& word)
         phraseCandidate.syncId = syncId;
         phraseCandidate.groupId = groupId;
         phraseCandidate.groupSyncId = groupSyncId;
+        phraseCandidate.groupIds.clear();
+        phraseCandidate.groupSyncIds.clear();
+        for (const auto& membership : memberships) {
+            phraseCandidate.groupIds.append(membership.first);
+            phraseCandidate.groupSyncIds.append(membership.second);
+        }
         phraseCandidate.normalizedGermanWord = DLDatabaseManager::normalizedText(word.germanWord);
         phraseCandidate.normalizedNativeTranslation = DLDatabaseManager::normalizedText(word.nativeTranslation);
-        phraseCandidate.partOfSpeech = word.partOfSpeech.trimmed().isEmpty() ? QStringLiteral("Andere") : word.partOfSpeech.trimmed();
+        phraseCandidate.partOfSpeech = word.partOfSpeech.trimmed().isEmpty() ? QStringLiteral("phrase") : word.partOfSpeech.trimmed();
         phraseCandidate.createdAt = now;
         phraseCandidate.updatedAt = now;
 
@@ -217,12 +231,12 @@ bool DLWordRepository::updateWord(const DLWord& word)
         if (wordId < 0) {
             return false;
         }
-        const int groupId = word.groupSyncId.trimmed().isEmpty()
-            ? -1
-            : localGroupIdForSyncId(db, error, word.groupSyncId.trimmed());
-        if (!word.groupSyncId.trimmed().isEmpty() && groupId < 0) {
+        QList<QPair<int, QString>> memberships;
+        if (!resolveMemberships(db, error, word, &memberships)) {
             return false;
         }
+        const int groupId = memberships.isEmpty() ? -1 : memberships.first().first;
+        const QString groupSyncId = memberships.isEmpty() ? QString() : memberships.first().second;
 
         const qint64 now = DLDatabaseManager::currentUnixTime();
 
@@ -240,6 +254,7 @@ bool DLWordRepository::updateWord(const DLWord& word)
                 group_id = :group_id,
                 group_sync_id = :group_sync_id,
                 notes = :notes,
+                literal_translation = :literal_translation,
                 updated_at = :updated_at
             WHERE sync_id = :sync_id;
         )"));
@@ -247,17 +262,20 @@ bool DLWordRepository::updateWord(const DLWord& word)
         query.bindValue(QStringLiteral(":german_word"), word.germanWord);
         query.bindValue(QStringLiteral(":normalized_german_word"), DLDatabaseManager::normalizedText(word.germanWord));
         query.bindValue(QStringLiteral(":article"), word.article.trimmed().isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(word.article.trimmed()));
-        query.bindValue(QStringLiteral(":part_of_speech"), word.partOfSpeech.trimmed().isEmpty() ? QStringLiteral("Andere") : word.partOfSpeech.trimmed());
+        query.bindValue(QStringLiteral(":part_of_speech"), word.partOfSpeech.trimmed().isEmpty() ? QStringLiteral("phrase") : word.partOfSpeech.trimmed());
         query.bindValue(QStringLiteral(":native_translation"), word.nativeTranslation);
         query.bindValue(QStringLiteral(":normalized_native_translation"), DLDatabaseManager::normalizedText(word.nativeTranslation));
         query.bindValue(QStringLiteral(":example_phrase_de"), word.examplePhraseDe.trimmed().isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(word.examplePhraseDe.trimmed()));
         query.bindValue(QStringLiteral(":example_phrase_native"), word.examplePhraseNative.trimmed().isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(word.examplePhraseNative.trimmed()));
         query.bindValue(QStringLiteral(":group_id"), groupId >= 0 ? QVariant(groupId) : DLDatabaseManager::nullVariant());
-        query.bindValue(QStringLiteral(":group_sync_id"), groupId >= 0 ? QVariant(word.groupSyncId.trimmed()) : DLDatabaseManager::nullVariant());
+        query.bindValue(QStringLiteral(":group_sync_id"), groupId >= 0 ? QVariant(groupSyncId) : DLDatabaseManager::nullVariant());
         query.bindValue(QStringLiteral(":notes"), word.notes.trimmed().isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(word.notes.trimmed()));
+        query.bindValue(QStringLiteral(":literal_translation"), word.literalTranslation.trimmed().isEmpty() ? DLDatabaseManager::nullVariant() : QVariant(word.literalTranslation.trimmed()));
         query.bindValue(QStringLiteral(":updated_at"), now);
 
-        if (!bindAndExec(query, error) || !saveForms(db, error, wordId, word)) {
+        if (!bindAndExec(query, error)
+            || !saveMemberships(db, error, wordId, memberships)
+            || !saveForms(db, error, wordId, word)) {
             return false;
         }
 
@@ -265,10 +283,16 @@ bool DLWordRepository::updateWord(const DLWord& word)
         DLWord phraseCandidate = word;
         phraseCandidate.id = wordId;
         phraseCandidate.groupId = groupId;
-        phraseCandidate.groupSyncId = groupId >= 0 ? word.groupSyncId.trimmed() : QString();
+        phraseCandidate.groupSyncId = groupSyncId;
+        phraseCandidate.groupIds.clear();
+        phraseCandidate.groupSyncIds.clear();
+        for (const auto& membership : memberships) {
+            phraseCandidate.groupIds.append(membership.first);
+            phraseCandidate.groupSyncIds.append(membership.second);
+        }
         phraseCandidate.normalizedGermanWord = DLDatabaseManager::normalizedText(word.germanWord);
         phraseCandidate.normalizedNativeTranslation = DLDatabaseManager::normalizedText(word.nativeTranslation);
-        phraseCandidate.partOfSpeech = word.partOfSpeech.trimmed().isEmpty() ? QStringLiteral("Andere") : word.partOfSpeech.trimmed();
+        phraseCandidate.partOfSpeech = word.partOfSpeech.trimmed().isEmpty() ? QStringLiteral("phrase") : word.partOfSpeech.trimmed();
         phraseCandidate.createdAt = current.createdAt;
         phraseCandidate.updatedAt = now;
 
@@ -351,7 +375,7 @@ QList<DLWord> DLWordRepository::fetchAllWords(const QString& sortMode, const QSt
     QVariantMap args;
 
     if (!groupSyncId.trimmed().isEmpty()) {
-        sql += QStringLiteral(" AND w.group_sync_id = :group_sync_id");
+        sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM word_group_memberships m WHERE m.word_id = w.id AND m.group_sync_id = :group_sync_id)");
         args.insert(QStringLiteral(":group_sync_id"), groupSyncId.trimmed());
     }
 
@@ -377,7 +401,7 @@ QList<DLWord> DLWordRepository::searchWords(const QString& query, const QString&
 
     QVariantMap args = {{ QStringLiteral(":pattern"), QStringLiteral("%") + query + QStringLiteral("%") }};
     if (!groupSyncId.trimmed().isEmpty()) {
-        sql += QStringLiteral(" AND w.group_sync_id = :group_sync_id");
+        sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM word_group_memberships m WHERE m.word_id = w.id AND m.group_sync_id = :group_sync_id)");
         args.insert(QStringLiteral(":group_sync_id"), groupSyncId.trimmed());
     }
 
@@ -412,7 +436,7 @@ int DLWordRepository::getWordCount(const QString& groupSyncId)
 {
     if (!groupSyncId.trimmed().isEmpty()) {
         return m_database.selectInt(
-            QStringLiteral("SELECT COUNT(*) FROM words WHERE deleted_at IS NULL AND group_sync_id = :group_sync_id;"),
+            QStringLiteral("SELECT COUNT(*) FROM words w WHERE w.deleted_at IS NULL AND EXISTS (SELECT 1 FROM word_group_memberships m WHERE m.word_id = w.id AND m.group_sync_id = :group_sync_id);"),
             {{ QStringLiteral(":group_sync_id"), groupSyncId.trimmed() }});
     }
 
@@ -481,6 +505,68 @@ int DLWordRepository::localGroupIdForSyncId(QSqlDatabase& db, QString* error, co
     return query.value(0).toInt();
 }
 
+bool DLWordRepository::resolveMemberships(QSqlDatabase& db, QString* error, const DLWord& word,
+                                          QList<QPair<int, QString>>* memberships)
+{
+    memberships->clear();
+    QStringList requested = word.groupSyncIds;
+    if (requested.isEmpty() && !word.groupSyncId.trimmed().isEmpty()) {
+        requested.append(word.groupSyncId);
+    }
+
+    QStringList unique;
+    QSet<QString> seen;
+    for (const QString& value : requested) {
+        const QString id = value.trimmed();
+        const QString key = id.toLower();
+        if (!id.isEmpty() && !seen.contains(key)) {
+            unique.append(id);
+            seen.insert(key);
+        }
+    }
+    if (unique.size() > 4) {
+        if (error) {
+            *error = QStringLiteral("A word may belong to at most four groups.");
+        }
+        return false;
+    }
+
+    for (const QString& id : unique) {
+        const int localId = localGroupIdForSyncId(db, error, id);
+        if (localId < 0) {
+            return false;
+        }
+        memberships->append(qMakePair(localId, id));
+    }
+    return true;
+}
+
+bool DLWordRepository::saveMemberships(QSqlDatabase& db, QString* error, int wordId,
+                                       const QList<QPair<int, QString>>& memberships)
+{
+    QSqlQuery clear(db);
+    clear.prepare(QStringLiteral("DELETE FROM word_group_memberships WHERE word_id = :word_id;"));
+    clear.bindValue(QStringLiteral(":word_id"), wordId);
+    if (!bindAndExec(clear, error)) {
+        return false;
+    }
+
+    for (const auto& membership : memberships) {
+        QSqlQuery insert(db);
+        insert.prepare(QStringLiteral(R"(
+            INSERT INTO word_group_memberships (word_id, group_id, group_sync_id)
+            VALUES (:word_id, :group_id, :group_sync_id);
+        )"));
+        insert.bindValue(QStringLiteral(":word_id"), wordId);
+        insert.bindValue(QStringLiteral(":group_id"), membership.first);
+        insert.bindValue(QStringLiteral(":group_sync_id"), membership.second);
+        if (!bindAndExec(insert, error)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool DLWordRepository::saveForms(QSqlDatabase& db, QString* error, int wordId, const DLWord& word)
 {
     QSqlQuery deleteNoun(db);
@@ -507,15 +593,19 @@ bool DLWordRepository::saveForms(QSqlDatabase& db, QString* error, int wordId, c
         return false;
     }
 
-    const bool hasVerbForms = !word.verbForms.praeteritumForm.trimmed().isEmpty()
+    const bool hasVerbForms = !word.verbForms.praesensThirdPersonForm.trimmed().isEmpty()
+        || !word.verbForms.praeteritumForm.trimmed().isEmpty()
         || !word.verbForms.partizipIIForm.trimmed().isEmpty();
     if (hasVerbForms) {
         QSqlQuery verb(db);
         verb.prepare(QStringLiteral(R"(
-            INSERT INTO verb_forms (word_id, praeteritum_form, partizip_ii_form)
-            VALUES (:word_id, :praeteritum_form, :partizip_ii_form);
+            INSERT INTO verb_forms (word_id, praesens_third_person_form, praeteritum_form, partizip_ii_form)
+            VALUES (:word_id, :praesens_third_person_form, :praeteritum_form, :partizip_ii_form);
         )"));
         verb.bindValue(QStringLiteral(":word_id"), wordId);
+        verb.bindValue(QStringLiteral(":praesens_third_person_form"), word.verbForms.praesensThirdPersonForm.trimmed().isEmpty()
+                       ? DLDatabaseManager::nullVariant()
+                       : QVariant(word.verbForms.praesensThirdPersonForm.trimmed()));
         verb.bindValue(QStringLiteral(":praeteritum_form"), word.verbForms.praeteritumForm.trimmed().isEmpty()
                        ? DLDatabaseManager::nullVariant()
                        : QVariant(word.verbForms.praeteritumForm.trimmed()));
@@ -611,11 +701,11 @@ bool DLWordRepository::createPhraseFromExample(QSqlDatabase& db, QString* error,
             (sync_id, german_word, normalized_german_word, article, part_of_speech,
              native_translation, normalized_native_translation,
              example_phrase_de, example_phrase_native, group_id, group_sync_id,
-             notes, created_at, updated_at, deleted_at)
+             notes, literal_translation, created_at, updated_at, deleted_at)
         VALUES
             (:sync_id, :german_word, :normalized_german_word, NULL, 'Phrase',
              :native_translation, :normalized_native_translation,
-             NULL, NULL, :group_id, :group_sync_id, NULL, :created_at, :updated_at, NULL);
+             NULL, NULL, :group_id, :group_sync_id, NULL, NULL, :created_at, :updated_at, NULL);
     )"));
     phrase.bindValue(QStringLiteral(":sync_id"), phraseSyncId);
     phrase.bindValue(QStringLiteral(":german_word"), phraseGerman);
@@ -631,6 +721,20 @@ bool DLWordRepository::createPhraseFromExample(QSqlDatabase& db, QString* error,
         return false;
     }
     const int phraseId = phrase.lastInsertId().toInt();
+
+    QList<QPair<int, QString>> phraseMemberships;
+    for (int index = 0; index < word.groupSyncIds.size(); ++index) {
+        const int localId = index < word.groupIds.size() ? word.groupIds.at(index) : -1;
+        if (localId >= 0) {
+            phraseMemberships.append(qMakePair(localId, word.groupSyncIds.at(index)));
+        }
+    }
+    if (phraseMemberships.isEmpty() && word.groupId >= 0 && !groupSyncId.isEmpty()) {
+        phraseMemberships.append(qMakePair(word.groupId, groupSyncId));
+    }
+    if (!saveMemberships(db, error, phraseId, phraseMemberships)) {
+        return false;
+    }
 
     QSqlQuery stats(db);
     stats.prepare(QStringLiteral(R"(
@@ -657,6 +761,8 @@ bool DLWordRepository::createPhraseFromExample(QSqlDatabase& db, QString* error,
         phraseWord.normalizedNativeTranslation = DLDatabaseManager::normalizedText(phraseNative);
         phraseWord.groupId = word.groupId;
         phraseWord.groupSyncId = groupSyncId;
+        phraseWord.groupIds = word.groupIds;
+        phraseWord.groupSyncIds = word.groupSyncIds;
         phraseWord.createdAt = now;
         phraseWord.updatedAt = now;
         *createdPhrase = phraseWord;

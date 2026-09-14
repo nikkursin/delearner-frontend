@@ -22,7 +22,7 @@
 
 namespace {
 constexpr int kSqliteSchemaMajor = 1;
-constexpr int kSqliteSchemaMinor = 3;
+constexpr int kSqliteSchemaMinor = 4;
 constexpr int kSqliteUserVersion = kSqliteSchemaMajor * 1000 + kSqliteSchemaMinor;
 
 QStringList argumentKeys(const QVariantMap& args)
@@ -345,6 +345,7 @@ bool DLDatabaseManager::createTablesIfNeeded()
                 sync_id TEXT NOT NULL UNIQUE,
                 name TEXT NOT NULL,
                 color_hex TEXT DEFAULT '#3366CC',
+                icon_key TEXT NOT NULL DEFAULT 'default',
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
                 deleted_at INTEGER
@@ -357,7 +358,7 @@ bool DLDatabaseManager::createTablesIfNeeded()
                 german_word TEXT NOT NULL,
                 normalized_german_word TEXT NOT NULL,
                 article TEXT,
-                part_of_speech TEXT NOT NULL DEFAULT 'Andere',
+                part_of_speech TEXT NOT NULL DEFAULT 'phrase',
                 native_translation TEXT NOT NULL,
                 normalized_native_translation TEXT NOT NULL,
                 example_phrase_de TEXT,
@@ -365,11 +366,24 @@ bool DLDatabaseManager::createTablesIfNeeded()
                 group_id INTEGER,
                 group_sync_id TEXT,
                 notes TEXT,
+                literal_translation TEXT,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
                 deleted_at INTEGER,
                 FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE SET NULL,
                 FOREIGN KEY(group_sync_id) REFERENCES groups(sync_id) ON DELETE SET NULL
+            );
+        )"), {} },
+        { QStringLiteral(R"(
+            CREATE TABLE IF NOT EXISTS word_group_memberships (
+                word_id INTEGER NOT NULL,
+                group_id INTEGER NOT NULL,
+                group_sync_id TEXT NOT NULL,
+                PRIMARY KEY(word_id, group_id),
+                UNIQUE(word_id, group_sync_id),
+                FOREIGN KEY(word_id) REFERENCES words(id) ON DELETE CASCADE,
+                FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
+                FOREIGN KEY(group_sync_id) REFERENCES groups(sync_id) ON DELETE CASCADE
             );
         )"), {} },
         { QStringLiteral(R"(
@@ -408,6 +422,7 @@ bool DLDatabaseManager::createTablesIfNeeded()
         { QStringLiteral(R"(
             CREATE TABLE IF NOT EXISTS verb_forms (
                 word_id INTEGER PRIMARY KEY,
+                praesens_third_person_form TEXT,
                 praeteritum_form TEXT,
                 partizip_ii_form TEXT,
                 FOREIGN KEY(word_id) REFERENCES words(id) ON DELETE CASCADE
@@ -518,6 +533,18 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
                 );
             )"), error)
             || !execMigrationSql(db, QStringLiteral(R"(
+                CREATE TABLE IF NOT EXISTS word_group_memberships (
+                    word_id INTEGER NOT NULL,
+                    group_id INTEGER NOT NULL,
+                    group_sync_id TEXT NOT NULL,
+                    PRIMARY KEY(word_id, group_id),
+                    UNIQUE(word_id, group_sync_id),
+                    FOREIGN KEY(word_id) REFERENCES words(id) ON DELETE CASCADE,
+                    FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE,
+                    FOREIGN KEY(group_sync_id) REFERENCES groups(sync_id) ON DELETE CASCADE
+                );
+            )"), error)
+            || !execMigrationSql(db, QStringLiteral(R"(
                 CREATE TABLE IF NOT EXISTS sync_pull_cursor (
                     id INTEGER PRIMARY KEY CHECK(id = 1),
                     consumed_sequence INTEGER NOT NULL DEFAULT 0 CHECK(consumed_sequence >= 0),
@@ -579,6 +606,15 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
             }
         }
 
+        const bool groupsHasIconKey = tableHasColumn(db, QStringLiteral("groups"), QStringLiteral("icon_key"), error);
+        if (!error->isEmpty()) {
+            return false;
+        }
+        if (!groupsHasIconKey
+            && !execMigrationSql(db, QStringLiteral("ALTER TABLE groups ADD COLUMN icon_key TEXT NOT NULL DEFAULT 'default';"), error)) {
+            return false;
+        }
+
         const bool wordsHasSyncId = tableHasColumn(db, QStringLiteral("words"), QStringLiteral("sync_id"), error);
         if (!error->isEmpty()) {
             return false;
@@ -611,6 +647,34 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
             )
             WHERE group_id IS NOT NULL
               AND (group_sync_id IS NULL OR TRIM(group_sync_id) = '');
+        )"), error)) {
+            return false;
+        }
+
+        const bool wordsHasLiteralTranslation = tableHasColumn(db, QStringLiteral("words"), QStringLiteral("literal_translation"), error);
+        if (!error->isEmpty()) {
+            return false;
+        }
+        if (!wordsHasLiteralTranslation
+            && !execMigrationSql(db, QStringLiteral("ALTER TABLE words ADD COLUMN literal_translation TEXT;"), error)) {
+            return false;
+        }
+
+        if (!execMigrationSql(db, QStringLiteral(R"(
+            UPDATE words
+            SET part_of_speech = 'phrase'
+            WHERE LOWER(TRIM(part_of_speech)) IN ('andere', 'other');
+        )"), error)) {
+            return false;
+        }
+
+        if (!execMigrationSql(db, QStringLiteral(R"(
+            INSERT OR IGNORE INTO word_group_memberships (word_id, group_id, group_sync_id)
+            SELECT id, group_id, group_sync_id
+            FROM words
+            WHERE group_id IS NOT NULL
+              AND group_sync_id IS NOT NULL
+              AND TRIM(group_sync_id) != '';
         )"), error)) {
             return false;
         }
@@ -658,6 +722,7 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
                 || !execMigrationSql(db, QStringLiteral(R"(
                     CREATE TABLE verb_forms (
                         word_id INTEGER PRIMARY KEY,
+                        praesens_third_person_form TEXT,
                         praeteritum_form TEXT,
                         partizip_ii_form TEXT,
                         FOREIGN KEY(word_id) REFERENCES words(id) ON DELETE CASCADE
@@ -694,6 +759,15 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
             }
         }
 
+        const bool hasPraesens = tableHasColumn(db, QStringLiteral("verb_forms"), QStringLiteral("praesens_third_person_form"), error);
+        if (!error->isEmpty()) {
+            return false;
+        }
+        if (!hasPraesens
+            && !execMigrationSql(db, QStringLiteral("ALTER TABLE verb_forms ADD COLUMN praesens_third_person_form TEXT;"), error)) {
+            return false;
+        }
+
         return recordCurrentSqliteSchemaVersion(db, error);
     });
 }
@@ -707,6 +781,8 @@ bool DLDatabaseManager::createIndexesIfNeeded()
         { QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_words_sync_id ON words(sync_id);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_words_group_id ON words(group_id);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_words_group_sync_id ON words(group_sync_id);"), {} },
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_word_group_memberships_group_sync_id ON word_group_memberships(group_sync_id);"), {} },
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_word_group_memberships_word_id ON word_group_memberships(word_id);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_words_normalized_german ON words(normalized_german_word);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_words_part_of_speech ON words(part_of_speech);"), {} },
         { QStringLiteral(R"(
@@ -1285,20 +1361,22 @@ QVariant DLDatabaseManager::nullVariant()
     return QVariant();
 }
 
-QString DLDatabaseManager::insertGroup(const QString& name, const QString& colorHex)
+QString DLDatabaseManager::insertGroup(const QString& name, const QString& colorHex, const QString& iconKey)
 {
     DLWordGroup group;
     group.name = name;
     group.colorHex = colorHex;
+    group.iconKey = iconKey;
     return DLGroupRepository(*this).insertGroup(group);
 }
 
-bool DLDatabaseManager::updateGroup(const QString& syncId, const QString& name, const QString& colorHex)
+bool DLDatabaseManager::updateGroup(const QString& syncId, const QString& name, const QString& colorHex, const QString& iconKey)
 {
     DLWordGroup group;
     group.syncId = syncId;
     group.name = name;
     group.colorHex = colorHex;
+    group.iconKey = iconKey;
     return DLGroupRepository(*this).updateGroup(group);
 }
 
@@ -1331,7 +1409,11 @@ QString DLDatabaseManager::insertWord(const QString& germanWord,
                                       const QString& partizipIIForm,
                                       const QString& positiveForm,
                                       const QString& comparativeForm,
-                                      const QString& superlativeForm)
+                                      const QString& superlativeForm,
+                                      const QStringList& groupSyncIds,
+                                      const QString& notes,
+                                      const QString& literalTranslation,
+                                      const QString& praesensThirdPersonForm)
 {
     DLWord word;
     word.syncId = syncId;
@@ -1342,8 +1424,12 @@ QString DLDatabaseManager::insertWord(const QString& germanWord,
     word.examplePhraseDe = examplePhraseDe;
     word.examplePhraseNative = examplePhraseNative;
     word.groupSyncId = groupSyncId;
+    word.groupSyncIds = groupSyncIds;
+    word.notes = notes;
+    word.literalTranslation = literalTranslation;
     word.nounForms.pluralForm = pluralForm;
     word.verbForms.praeteritumForm = praeteritumForm;
+    word.verbForms.praesensThirdPersonForm = praesensThirdPersonForm;
     word.verbForms.partizipIIForm = partizipIIForm;
     word.adjectiveForms.positiveForm = positiveForm;
     word.adjectiveForms.comparativeForm = comparativeForm;
@@ -1364,7 +1450,11 @@ bool DLDatabaseManager::updateWord(const QString& syncId,
                                    const QString& partizipIIForm,
                                    const QString& positiveForm,
                                    const QString& comparativeForm,
-                                   const QString& superlativeForm)
+                                   const QString& superlativeForm,
+                                   const QStringList& groupSyncIds,
+                                   const QString& notes,
+                                   const QString& literalTranslation,
+                                   const QString& praesensThirdPersonForm)
 {
     DLWord word;
     word.syncId = syncId;
@@ -1375,8 +1465,12 @@ bool DLDatabaseManager::updateWord(const QString& syncId,
     word.examplePhraseDe = examplePhraseDe;
     word.examplePhraseNative = examplePhraseNative;
     word.groupSyncId = groupSyncId;
+    word.groupSyncIds = groupSyncIds;
+    word.notes = notes;
+    word.literalTranslation = literalTranslation;
     word.nounForms.pluralForm = pluralForm;
     word.verbForms.praeteritumForm = praeteritumForm;
+    word.verbForms.praesensThirdPersonForm = praesensThirdPersonForm;
     word.verbForms.partizipIIForm = partizipIIForm;
     word.adjectiveForms.positiveForm = positiveForm;
     word.adjectiveForms.comparativeForm = comparativeForm;
