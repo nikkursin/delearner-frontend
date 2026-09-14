@@ -149,6 +149,7 @@ private:
     bool m_syncRequestedDuringCycle = false;
     bool m_freshInstallBootstrapInProgress = false;
     bool m_freshInstallBootstrapCreatedDatabase = false;
+    bool m_adoptExistingLocalStateAfterAuthentication = false;
     std::unique_ptr<DLClientAuthService> m_authService;
     std::unique_ptr<DLSyncCoordinator> m_syncCoordinator;
     std::unique_ptr<DLWordService> m_wordService;

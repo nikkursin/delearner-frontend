@@ -1015,6 +1015,147 @@ bool DLDatabaseManager::hasSyncContext() const
     return !QUuid(m_syncUserId).isNull() && !QUuid(m_syncDeviceId).isNull();
 }
 
+bool DLDatabaseManager::stageExistingSyncableStateForInitialSync()
+{
+    if (!hasSyncContext()) {
+        setLastError(QStringLiteral("Initial local-state sync requires authenticated user and registered device context."));
+        return false;
+    }
+
+    return transaction([&](QSqlDatabase& db, QString* error) {
+        auto hasPendingEvent = [&](const QString& entityType, const QString& entityId, bool* pending) {
+            QSqlQuery query(db);
+            query.prepare(QStringLiteral(R"(
+                SELECT 1 FROM sync_outbox_events
+                WHERE entity_type = :entity_type AND entity_id = :entity_id
+                LIMIT 1;
+            )"));
+            query.bindValue(QStringLiteral(":entity_type"), entityType);
+            query.bindValue(QStringLiteral(":entity_id"), entityId);
+            if (!query.exec()) {
+                *error = query.lastError().text();
+                return false;
+            }
+            *pending = query.next();
+            return true;
+        };
+
+        auto rowMap = [](const QSqlQuery& query) {
+            QVariantMap row;
+            const QSqlRecord record = query.record();
+            for (int index = 0; index < record.count(); ++index) {
+                row.insert(record.fieldName(index), query.value(index));
+            }
+            return row;
+        };
+
+        QSqlQuery groups(db);
+        if (!groups.exec(QStringLiteral(R"(
+            SELECT id, sync_id, name, color_hex, icon_key, created_at, updated_at, deleted_at
+            FROM groups WHERE deleted_at IS NULL ORDER BY id;
+        )"))) {
+            *error = groups.lastError().text();
+            return false;
+        }
+        while (groups.next()) {
+            const DLWordGroup group = DLModelMappers::groupFromMap(rowMap(groups));
+            bool pending = false;
+            if (!hasPendingEvent(QStringLiteral("group"), group.syncId, &pending)) {
+                return false;
+            }
+            if (pending) {
+                continue;
+            }
+            DLSyncEventEnvelope event;
+            event.entityType = QStringLiteral("group");
+            event.entityId = group.syncId;
+            event.operation = QStringLiteral("create");
+            event.updatedAt = group.updatedAt;
+            event.payload = DLSyncEventSerializer::payloadForGroup(group, QString());
+            if (!recordSyncOutboxEvent(db, error, event)) {
+                return false;
+            }
+        }
+
+        QSqlQuery words(db);
+        if (!words.exec(QStringLiteral("SELECT %1 FROM %2 WHERE w.deleted_at IS NULL ORDER BY w.id;")
+                            .arg(DLWordRepository::wordSelectColumns(), DLWordRepository::wordFromClause()))) {
+            *error = words.lastError().text();
+            return false;
+        }
+        while (words.next()) {
+            const DLWord word = DLModelMappers::wordFromMap(rowMap(words));
+            bool pending = false;
+            if (!hasPendingEvent(QStringLiteral("word"), word.syncId, &pending)) {
+                return false;
+            }
+            if (!pending) {
+                DLSyncEventEnvelope event;
+                event.entityType = QStringLiteral("word");
+                event.entityId = word.syncId;
+                event.operation = QStringLiteral("create");
+                event.updatedAt = word.updatedAt;
+                event.payload = DLSyncEventSerializer::payloadForWord(word, QString());
+                if (!recordSyncOutboxEvent(db, error, event)) {
+                    return false;
+                }
+            }
+
+            if (word.reviewStats.updatedAt <= 0
+                || !hasPendingEvent(QStringLiteral("word_review_stats"), word.syncId, &pending)) {
+                if (word.reviewStats.updatedAt <= 0) {
+                    continue;
+                }
+                return false;
+            }
+            if (!pending) {
+                DLSyncEventEnvelope event;
+                event.entityType = QStringLiteral("word_review_stats");
+                event.entityId = word.syncId;
+                event.operation = QStringLiteral("create");
+                event.updatedAt = word.reviewStats.updatedAt;
+                event.payload = DLSyncEventSerializer::payloadForReviewStats(
+                    word.reviewStats, QString(), word.createdAt);
+                if (!recordSyncOutboxEvent(db, error, event)) {
+                    return false;
+                }
+            }
+        }
+
+        QSqlQuery settings(db);
+        if (!settings.exec(QStringLiteral(R"(
+            SELECT sync_id AS id, setting_key, setting_value, value_type,
+                   'account_learning' AS scope, created_at, updated_at
+            FROM account_learning_settings
+            WHERE deleted_at IS NULL ORDER BY setting_key;
+        )"))) {
+            *error = settings.lastError().text();
+            return false;
+        }
+        while (settings.next()) {
+            const QVariantMap setting = rowMap(settings);
+            const QString syncId = setting.value(QStringLiteral("id")).toString();
+            bool pending = false;
+            if (!hasPendingEvent(QStringLiteral("app_setting"), syncId, &pending)) {
+                return false;
+            }
+            if (pending) {
+                continue;
+            }
+            DLSyncEventEnvelope event;
+            event.entityType = QStringLiteral("app_setting");
+            event.entityId = syncId;
+            event.operation = QStringLiteral("create");
+            event.updatedAt = setting.value(QStringLiteral("updated_at"));
+            event.payload = DLSyncEventSerializer::payloadForAppSetting(setting, QString());
+            if (!recordSyncOutboxEvent(db, error, event)) {
+                return false;
+            }
+        }
+        return true;
+    });
+}
+
 bool DLDatabaseManager::recordSyncOutboxEvent(QSqlDatabase& db, QString* error, DLSyncEventEnvelope event)
 {
     if (QUuid(m_syncUserId).isNull() || QUuid(m_syncDeviceId).isNull()) {

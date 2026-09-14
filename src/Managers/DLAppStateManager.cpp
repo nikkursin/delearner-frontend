@@ -35,6 +35,9 @@ void DLAppStateManager::init(const QString& databasePath)
 
     const QString authSessionPath = QStringLiteral("%1.auth.json").arg(databasePath);
     m_authService = std::make_unique<DLClientAuthService>(authSessionPath);
+    const bool hasLocalDatabase = QFileInfo::exists(m_databasePath);
+    m_adoptExistingLocalStateAfterAuthentication =
+        hasLocalDatabase && !m_authService->hasPriorSuccessfulAuthentication();
     connect(m_authService.get(), &DLClientAuthService::authSucceeded, this, [this]() {
         const bool requiresFreshBootstrap = !QFileInfo::exists(m_databasePath);
         setAuthState(QStringLiteral("authenticated_session"));
@@ -52,6 +55,15 @@ void DLAppStateManager::init(const QString& databasePath)
             navigateTo(AuthPage);
             return;
         }
+        if (m_adoptExistingLocalStateAfterAuthentication) {
+            if (!DLDatabaseManager::instance().stageExistingSyncableStateForInitialSync()) {
+                setAuthBusy(false);
+                setLastError(DLDatabaseManager::instance().lastError());
+                navigateTo(AddEditWordPage);
+                return;
+            }
+            m_adoptExistingLocalStateAfterAuthentication = false;
+        }
         enterFreeCoreAfterAuthenticatedStartup(true);
     });
     connect(m_authService.get(), &DLClientAuthService::authFailed, this, [this](const QString& message) {
@@ -61,7 +73,6 @@ void DLAppStateManager::init(const QString& databasePath)
         navigateTo(AuthPage);
     });
 
-    const bool hasLocalDatabase = QFileInfo::exists(m_databasePath);
     if (!m_authService->hasPriorSuccessfulAuthentication()) {
         setAuthState(QStringLiteral("authentication_required"));
         navigateTo(AuthPage);

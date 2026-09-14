@@ -284,13 +284,29 @@ void DLSyncCoordinator::pushPendingOutboxEvents(bool includeDeferredEvents)
         ? QStringLiteral(R"(
         SELECT event_id, envelope_json
         FROM sync_outbox_events
-        ORDER BY created_at ASC, event_id ASC;
+        ORDER BY created_at ASC,
+                 CASE entity_type
+                     WHEN 'group' THEN 0
+                     WHEN 'word' THEN 1
+                     WHEN 'word_review_stats' THEN 2
+                     WHEN 'app_setting' THEN 3
+                     ELSE 4
+                 END,
+                 event_id ASC;
     )")
         : QStringLiteral(R"(
         SELECT event_id, envelope_json
         FROM sync_outbox_events
         WHERE next_attempt_after IS NULL OR next_attempt_after <= :now
-        ORDER BY created_at ASC, event_id ASC;
+        ORDER BY created_at ASC,
+                 CASE entity_type
+                     WHEN 'group' THEN 0
+                     WHEN 'word' THEN 1
+                     WHEN 'word_review_stats' THEN 2
+                     WHEN 'app_setting' THEN 3
+                     ELSE 4
+                 END,
+                 event_id ASC;
     )");
     const QVariantMap queryArguments = includeDeferredEvents
         ? QVariantMap{}

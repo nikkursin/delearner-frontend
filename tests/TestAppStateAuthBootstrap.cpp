@@ -30,6 +30,7 @@ private slots:
     void priorSuccessfulAuthenticationOpensFreeCore();
     void freshAuthenticatedInstallBootstrapsBeforeOpeningFreeCore();
     void failedFreshBootstrapReturnsToRecoverableAuthenticationState();
+    void firstSignInAdoptsPopulatedLocalVocabularyBeforePullingRemoteState();
     void activeConnectedStartupPullsRemoteChangesWithoutPolling();
     void activeConnectedLocalMutationStartsQueuedSync();
     void resumeStartsOneSyncAfterInactiveStartup();
@@ -128,6 +129,55 @@ bool createExistingLocalDatabase(const QString& databasePath)
     const bool opened = DLDatabaseManager::instance().openDatabase(databasePath);
     DLDatabaseManager::instance().closeDatabase();
     return opened;
+}
+
+bool createPopulatedPreAuthenticationDatabase(const QString& databasePath)
+{
+    constexpr auto groupId = "6c26e34c-c78f-4ccb-a25a-922b37293284";
+    constexpr auto wordId = "20d07f3d-5332-4808-9d25-ab7d0fa2232e";
+    constexpr qint64 createdAt = 1767268800;
+
+    auto& database = DLDatabaseManager::instance();
+    database.clearSyncContext();
+    database.closeDatabase();
+    if (!database.openDatabase(databasePath)) {
+        return false;
+    }
+    const bool populated = database.executeSqlBatch({
+        { QStringLiteral(R"(
+            INSERT INTO groups (sync_id, name, color_hex, icon_key, created_at, updated_at)
+            VALUES (:sync_id, 'Travel', '#3366CC', 'travel', :created_at, :created_at);
+        )"), {{ QStringLiteral(":sync_id"), QString::fromLatin1(groupId) },
+              { QStringLiteral(":created_at"), createdAt }} },
+        { QStringLiteral(R"(
+            INSERT INTO words
+                (sync_id, german_word, normalized_german_word, part_of_speech,
+                 native_translation, normalized_native_translation, group_id, group_sync_id,
+                 created_at, updated_at)
+            SELECT :sync_id, 'die Reise', 'die reise', 'noun', 'journey', 'journey',
+                   id, groups.sync_id, :created_at, :created_at
+            FROM groups WHERE sync_id = :group_sync_id;
+        )"), {{ QStringLiteral(":sync_id"), QString::fromLatin1(wordId) },
+              { QStringLiteral(":group_sync_id"), QString::fromLatin1(groupId) },
+              { QStringLiteral(":created_at"), createdAt }} },
+        { QStringLiteral(R"(
+            INSERT INTO word_group_memberships (word_id, group_id, group_sync_id)
+            SELECT words.id, groups.id, groups.sync_id
+            FROM words, groups
+            WHERE words.sync_id = :word_sync_id AND groups.sync_id = :group_sync_id;
+        )"), {{ QStringLiteral(":word_sync_id"), QString::fromLatin1(wordId) },
+              { QStringLiteral(":group_sync_id"), QString::fromLatin1(groupId) }} },
+        { QStringLiteral(R"(
+            INSERT INTO word_review_stats
+                (word_id, word_sync_id, correct_answers, wrong_answers, ease_factor,
+                 interval_days, updated_at)
+            SELECT id, sync_id, 3, 1, 2.5, 2, :created_at
+            FROM words WHERE sync_id = :word_sync_id;
+        )"), {{ QStringLiteral(":word_sync_id"), QString::fromLatin1(wordId) },
+              { QStringLiteral(":created_at"), createdAt }} },
+    });
+    database.closeDatabase();
+    return populated;
 }
 
 QJsonObject emptyBootstrapResponse(qint64 serverSequence)
@@ -312,6 +362,112 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
     QCOMPARE(manager.lastError(), QStringLiteral("Bootstrap unavailable."));
     QVERIFY(!QFile::exists(databasePath));
     QVERIFY(!QFile::exists(authPath));
+}
+
+void TestAppStateAuthBootstrap::firstSignInAdoptsPopulatedLocalVocabularyBeforePullingRemoteState()
+{
+    constexpr auto groupId = "6c26e34c-c78f-4ccb-a25a-922b37293284";
+    constexpr auto wordId = "20d07f3d-5332-4808-9d25-ab7d0fa2232e";
+
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    QVERIFY2(createPopulatedPreAuthenticationDatabase(databasePath),
+             qPrintable(DLDatabaseManager::instance().lastError()));
+
+    DLAppStateManager manager;
+    manager.init(databasePath);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
+
+    manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(authSocket.get()).startsWith("POST /api/v1/auth/sign-in "));
+    writeJsonResponse(authSocket.get(), 200, QJsonObject{
+        { QStringLiteral("userId"), registeredSession().userId },
+        { QStringLiteral("sessionToken"), QStringLiteral("fresh-token") },
+        { QStringLiteral("tokenType"), QStringLiteral("Bearer") }
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> deviceSocket(server.nextPendingConnection());
+    const QByteArray deviceRequest = readHttpRequest(deviceSocket.get());
+    const QString requestedDeviceId = httpJsonBody(deviceRequest).value(QStringLiteral("deviceId")).toString();
+    writeJsonResponse(deviceSocket.get(), 201, QJsonObject{
+        { QStringLiteral("deviceId"), requestedDeviceId },
+        { QStringLiteral("displayName"), QStringLiteral("Laptop") }
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> uploadSocket(server.nextPendingConnection());
+    const QByteArray uploadRequest = readHttpRequest(uploadSocket.get());
+    QVERIFY2(uploadRequest.startsWith("POST /events "), uploadRequest.constData());
+    const QJsonArray events = httpJsonBody(uploadRequest).value(QStringLiteral("events")).toArray();
+    QCOMPARE(events.size(), 3);
+    QCOMPARE(events.at(0).toObject().value(QStringLiteral("entityType")).toString(), QStringLiteral("group"));
+    QCOMPARE(events.at(1).toObject().value(QStringLiteral("entityType")).toString(), QStringLiteral("word"));
+    QCOMPARE(events.at(2).toObject().value(QStringLiteral("entityType")).toString(), QStringLiteral("word_review_stats"));
+    const QJsonObject uploadedWord = events.at(1).toObject();
+    QCOMPARE(uploadedWord.value(QStringLiteral("entityId")).toString(), QString::fromLatin1(wordId));
+    QCOMPARE(uploadedWord.value(QStringLiteral("payload")).toObject()
+                 .value(QStringLiteral("group_ids")).toArray().at(0).toString(),
+             QString::fromLatin1(groupId));
+
+    QJsonArray accepted;
+    qint64 sequence = 1;
+    for (const QJsonValue& value : events) {
+        accepted.append(QJsonObject{
+            { QStringLiteral("eventId"), value.toObject().value(QStringLiteral("eventId")) },
+            { QStringLiteral("serverSequence"), sequence++ },
+            { QStringLiteral("replayed"), false },
+            { QStringLiteral("canonical"), QJsonObject{{QStringLiteral("accepted"), true}} }
+        });
+    }
+    writeJsonResponse(uploadSocket.get(), 200, QJsonObject{
+        { QStringLiteral("accepted"), accepted },
+        { QStringLiteral("rejected"), QJsonArray{} }
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> pullSocket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(pullSocket.get()).startsWith("GET /events?after=0 "));
+    QJsonObject remoteWord = uploadedWord.value(QStringLiteral("payload")).toObject();
+    remoteWord.insert(QStringLiteral("native_translation"), QStringLiteral("remote journey"));
+    remoteWord.insert(QStringLiteral("normalized_native_translation"), QStringLiteral("remote journey"));
+    remoteWord.insert(QStringLiteral("updated_at"), QStringLiteral("2026-01-02T12:00:00Z"));
+    writeJsonResponse(pullSocket.get(), 200, QJsonObject{
+        { QStringLiteral("events"), QJsonArray{QJsonObject{
+            { QStringLiteral("serverSequence"), 4 },
+            { QStringLiteral("eventId"), QStringLiteral("661755e1-414c-4407-b7f5-02e51310d41f") },
+            { QStringLiteral("deviceId"), requestedDeviceId },
+            { QStringLiteral("entityType"), QStringLiteral("word") },
+            { QStringLiteral("entityId"), QString::fromLatin1(wordId) },
+            { QStringLiteral("operation"), QStringLiteral("update") },
+            { QStringLiteral("payload"), remoteWord }
+        }} },
+        { QStringLiteral("nextSequence"), 4 },
+        { QStringLiteral("hasMore"), false },
+        { QStringLiteral("cursorGapDetected"), false },
+        { QStringLiteral("firstAvailableSequence"), 1 }
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> cursorSocket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(cursorSocket.get()).startsWith("POST /events/cursor "));
+    writeJsonResponse(cursorSocket.get(), 200, QJsonObject{});
+
+    QTRY_COMPARE(DLDatabaseManager::instance().remoteCursor(), qint64(4));
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;")), 0);
+    QCOMPARE(DLDatabaseManager::instance().fetchWordById(QString::fromLatin1(wordId))
+                 .value(QStringLiteral("native_translation")).toString(),
+             QStringLiteral("remote journey"));
+    QCOMPARE(manager.authState(), QStringLiteral("authenticated_session"));
+    QVERIFY(manager.lastError().isEmpty());
 }
 
 void TestAppStateAuthBootstrap::activeConnectedStartupPullsRemoteChangesWithoutPolling()
