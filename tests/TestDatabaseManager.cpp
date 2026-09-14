@@ -415,6 +415,12 @@ void TestDatabaseManager::openDatabaseMigratesLegacySchema()
     QCOMPARE(word.value(QStringLiteral("german_word")).toString(), QStringLiteral("gehen"));
     QCOMPARE(word.value(QStringLiteral("praeteritum_form")).toString(), QStringLiteral("ging"));
     QCOMPARE(word.value(QStringLiteral("partizip_ii_form")).toString(), QStringLiteral("gegangen"));
+    QCOMPARE(word.value(QStringLiteral("group_ids")).toList().size(), 1);
+    QCOMPARE(word.value(QStringLiteral("group_ids")).toList().first().toString(),
+             groups.first().toMap().value(QStringLiteral("sync_id")).toString());
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM word_group_memberships WHERE word_id = 1 AND group_id = 1;")),
+             1);
     QVERIFY(tableExists(QStringLiteral("sync_outbox_events")));
     QVERIFY(tableExists(QStringLiteral("sync_acknowledged_event_diagnostics")));
     QVERIFY(tableExists(QStringLiteral("sync_pull_cursor")));

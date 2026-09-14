@@ -258,15 +258,17 @@ bool saveWordForms(QSqlDatabase& db, int wordId, const QVariantMap& payload, QSt
         return false;
     }
 
+    const QString praesens = payload.value(QStringLiteral("praesens_third_person_form")).toString().trimmed();
     const QString praeteritum = payload.value(QStringLiteral("praeteritum_form")).toString().trimmed();
     const QString partizip = payload.value(QStringLiteral("partizip_ii_form")).toString().trimmed();
-    if (!praeteritum.isEmpty() || !partizip.isEmpty()) {
+    if (!praesens.isEmpty() || !praeteritum.isEmpty() || !partizip.isEmpty()) {
         QSqlQuery verb(db);
         verb.prepare(QStringLiteral(R"(
-            INSERT INTO verb_forms (word_id, praeteritum_form, partizip_ii_form)
-            VALUES (:word_id, :praeteritum_form, :partizip_ii_form);
+            INSERT INTO verb_forms (word_id, praesens_third_person_form, praeteritum_form, partizip_ii_form)
+            VALUES (:word_id, :praesens_third_person_form, :praeteritum_form, :partizip_ii_form);
         )"));
         verb.bindValue(QStringLiteral(":word_id"), wordId);
+        verb.bindValue(QStringLiteral(":praesens_third_person_form"), praesens.isEmpty() ? QVariant() : QVariant(praesens));
         verb.bindValue(QStringLiteral(":praeteritum_form"), praeteritum.isEmpty() ? QVariant() : QVariant(praeteritum));
         verb.bindValue(QStringLiteral(":partizip_ii_form"), partizip.isEmpty() ? QVariant() : QVariant(partizip));
         if (!execQuery(verb, error)) {
@@ -608,11 +610,12 @@ bool DLRemoteChangeReconciler::upsertGroup(QSqlDatabase& db, const DLSyncEventEn
 
     QSqlQuery query(db);
     query.prepare(QStringLiteral(R"(
-        INSERT INTO groups (sync_id, name, color_hex, created_at, updated_at, deleted_at)
-        VALUES (:sync_id, :name, :color_hex, :created_at, :updated_at, NULL)
+        INSERT INTO groups (sync_id, name, color_hex, icon_key, created_at, updated_at, deleted_at)
+        VALUES (:sync_id, :name, :color_hex, :icon_key, :created_at, :updated_at, NULL)
         ON CONFLICT(sync_id) DO UPDATE SET
             name = excluded.name,
             color_hex = excluded.color_hex,
+            icon_key = excluded.icon_key,
             created_at = excluded.created_at,
             updated_at = excluded.updated_at,
             deleted_at = NULL;
@@ -622,6 +625,7 @@ bool DLRemoteChangeReconciler::upsertGroup(QSqlDatabase& db, const DLSyncEventEn
     query.bindValue(QStringLiteral(":color_hex"), event.payload.value(QStringLiteral("color_hex")).toString().trimmed().isEmpty()
                     ? QStringLiteral("#3366CC")
                     : event.payload.value(QStringLiteral("color_hex")).toString().trimmed());
+    query.bindValue(QStringLiteral(":icon_key"), event.payload.value(QStringLiteral("icon_key")).toString().trimmed());
     query.bindValue(QStringLiteral(":created_at"), createdAt);
     query.bindValue(QStringLiteral(":updated_at"), updatedAt);
     return execQuery(query, error);
@@ -640,11 +644,17 @@ bool DLRemoteChangeReconciler::upsertWord(QSqlDatabase& db, const DLSyncEventEnv
         return false;
     }
 
-    const QString groupSyncId = event.payload.value(QStringLiteral("group_id")).toString().trimmed();
-    const int groupId = groupSyncId.isEmpty() ? -1 : localGroupId(db, groupSyncId, error);
-    if (!groupSyncId.isEmpty() && groupId < 0) {
-        return false;
+    QList<QPair<int, QString>> memberships;
+    for (const QVariant& value : event.payload.value(QStringLiteral("group_ids")).toList()) {
+        const QString groupSyncId = value.toString().trimmed();
+        const int groupId = localGroupId(db, groupSyncId, error);
+        if (groupId < 0) {
+            return false;
+        }
+        memberships.append(qMakePair(groupId, groupSyncId));
     }
+    const int groupId = memberships.isEmpty() ? -1 : memberships.first().first;
+    const QString groupSyncId = memberships.isEmpty() ? QString() : memberships.first().second;
 
     const QString germanWord = event.payload.value(QStringLiteral("german_word")).toString();
     const QString nativeTranslation = event.payload.value(QStringLiteral("native_translation")).toString();
@@ -655,7 +665,7 @@ bool DLRemoteChangeReconciler::upsertWord(QSqlDatabase& db, const DLSyncEventEnv
         ? DLDatabaseManager::normalizedText(nativeTranslation)
         : event.payload.value(QStringLiteral("normalized_native_translation")).toString().trimmed();
     const QString partOfSpeech = event.payload.value(QStringLiteral("part_of_speech")).toString().trimmed().isEmpty()
-        ? QStringLiteral("Andere")
+        ? QStringLiteral("phrase")
         : event.payload.value(QStringLiteral("part_of_speech")).toString().trimmed();
 
     QSqlQuery query(db);
@@ -663,12 +673,12 @@ bool DLRemoteChangeReconciler::upsertWord(QSqlDatabase& db, const DLSyncEventEnv
         INSERT INTO words
             (sync_id, german_word, normalized_german_word, article, part_of_speech,
              native_translation, normalized_native_translation, example_phrase_de,
-             example_phrase_native, group_id, group_sync_id, notes, created_at,
+             example_phrase_native, group_id, group_sync_id, notes, literal_translation, created_at,
              updated_at, deleted_at)
         VALUES
             (:sync_id, :german_word, :normalized_german_word, :article, :part_of_speech,
              :native_translation, :normalized_native_translation, :example_phrase_de,
-             :example_phrase_native, :group_id, :group_sync_id, :notes, :created_at,
+             :example_phrase_native, :group_id, :group_sync_id, :notes, :literal_translation, :created_at,
              :updated_at, NULL)
         ON CONFLICT(sync_id) DO UPDATE SET
             german_word = excluded.german_word,
@@ -682,6 +692,7 @@ bool DLRemoteChangeReconciler::upsertWord(QSqlDatabase& db, const DLSyncEventEnv
             group_id = excluded.group_id,
             group_sync_id = excluded.group_sync_id,
             notes = excluded.notes,
+            literal_translation = excluded.literal_translation,
             created_at = excluded.created_at,
             updated_at = excluded.updated_at,
             deleted_at = NULL;
@@ -698,6 +709,7 @@ bool DLRemoteChangeReconciler::upsertWord(QSqlDatabase& db, const DLSyncEventEnv
     query.bindValue(QStringLiteral(":group_id"), groupId >= 0 ? QVariant(groupId) : QVariant());
     query.bindValue(QStringLiteral(":group_sync_id"), groupSyncId.isEmpty() ? QVariant() : QVariant(groupSyncId));
     query.bindValue(QStringLiteral(":notes"), nullableString(event.payload.value(QStringLiteral("notes"))));
+    query.bindValue(QStringLiteral(":literal_translation"), nullableString(event.payload.value(QStringLiteral("literal_translation"))));
     query.bindValue(QStringLiteral(":created_at"), createdAt);
     query.bindValue(QStringLiteral(":updated_at"), updatedAt);
     if (!execQuery(query, error)) {
@@ -705,7 +717,30 @@ bool DLRemoteChangeReconciler::upsertWord(QSqlDatabase& db, const DLSyncEventEnv
     }
 
     const int wordId = storedWordId(db, event.entityId.trimmed(), error);
-    if (wordId < 0 || !saveWordForms(db, wordId, event.payload, error)) {
+    if (wordId < 0) {
+        return false;
+    }
+
+    QSqlQuery clearMemberships(db);
+    clearMemberships.prepare(QStringLiteral("DELETE FROM word_group_memberships WHERE word_id = :word_id;"));
+    clearMemberships.bindValue(QStringLiteral(":word_id"), wordId);
+    if (!execQuery(clearMemberships, error)) {
+        return false;
+    }
+    for (const auto& membership : memberships) {
+        QSqlQuery insertMembership(db);
+        insertMembership.prepare(QStringLiteral(R"(
+            INSERT INTO word_group_memberships (word_id, group_id, group_sync_id)
+            VALUES (:word_id, :group_id, :group_sync_id);
+        )"));
+        insertMembership.bindValue(QStringLiteral(":word_id"), wordId);
+        insertMembership.bindValue(QStringLiteral(":group_id"), membership.first);
+        insertMembership.bindValue(QStringLiteral(":group_sync_id"), membership.second);
+        if (!execQuery(insertMembership, error)) {
+            return false;
+        }
+    }
+    if (!saveWordForms(db, wordId, event.payload, error)) {
         return false;
     }
 
@@ -792,8 +827,8 @@ bool DLRemoteChangeReconciler::tombstoneGroup(QSqlDatabase& db, const DLSyncEven
     if (update.numRowsAffected() == 0) {
         QSqlQuery insert(db);
         insert.prepare(QStringLiteral(R"(
-            INSERT INTO groups (sync_id, name, color_hex, created_at, updated_at, deleted_at)
-            VALUES (:sync_id, '', '#3366CC', :created_at, :updated_at, :deleted_at);
+            INSERT INTO groups (sync_id, name, color_hex, icon_key, created_at, updated_at, deleted_at)
+            VALUES (:sync_id, '', '#3366CC', 'default', :created_at, :updated_at, :deleted_at);
         )"));
         insert.bindValue(QStringLiteral(":sync_id"), event.entityId.trimmed());
         insert.bindValue(QStringLiteral(":created_at"), deletedAt);
@@ -804,18 +839,41 @@ bool DLRemoteChangeReconciler::tombstoneGroup(QSqlDatabase& db, const DLSyncEven
         }
     }
 
-    QSqlQuery unlinkWords(db);
-    unlinkWords.prepare(QStringLiteral(R"(
+    QSqlQuery touchWords(db);
+    touchWords.prepare(QStringLiteral(R"(
         UPDATE words
-        SET group_id = NULL,
-            group_sync_id = NULL,
-            updated_at = :updated_at
+        SET updated_at = :updated_at
+        WHERE deleted_at IS NULL
+          AND EXISTS (
+              SELECT 1 FROM word_group_memberships membership
+              WHERE membership.word_id = words.id AND membership.group_sync_id = :sync_id
+          );
+    )"));
+    touchWords.bindValue(QStringLiteral(":sync_id"), event.entityId.trimmed());
+    touchWords.bindValue(QStringLiteral(":updated_at"), deletedAt);
+    if (!execQuery(touchWords, error)) {
+        return false;
+    }
+
+    QSqlQuery unlinkMemberships(db);
+    unlinkMemberships.prepare(QStringLiteral("DELETE FROM word_group_memberships WHERE group_sync_id = :sync_id;"));
+    unlinkMemberships.bindValue(QStringLiteral(":sync_id"), event.entityId.trimmed());
+    if (!execQuery(unlinkMemberships, error)) {
+        return false;
+    }
+
+    QSqlQuery refreshLegacyMembership(db);
+    refreshLegacyMembership.prepare(QStringLiteral(R"(
+        UPDATE words
+        SET group_id = (SELECT membership.group_id FROM word_group_memberships membership
+                        WHERE membership.word_id = words.id ORDER BY membership.group_sync_id LIMIT 1),
+            group_sync_id = (SELECT membership.group_sync_id FROM word_group_memberships membership
+                             WHERE membership.word_id = words.id ORDER BY membership.group_sync_id LIMIT 1)
         WHERE group_sync_id = :sync_id
           AND deleted_at IS NULL;
     )"));
-    unlinkWords.bindValue(QStringLiteral(":sync_id"), event.entityId.trimmed());
-    unlinkWords.bindValue(QStringLiteral(":updated_at"), deletedAt);
-    return execQuery(unlinkWords, error);
+    refreshLegacyMembership.bindValue(QStringLiteral(":sync_id"), event.entityId.trimmed());
+    return execQuery(refreshLegacyMembership, error);
 }
 
 bool DLRemoteChangeReconciler::tombstoneWord(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error)
@@ -848,10 +906,10 @@ bool DLRemoteChangeReconciler::tombstoneWord(QSqlDatabase& db, const DLSyncEvent
         INSERT INTO words
             (sync_id, german_word, normalized_german_word, article, part_of_speech,
              native_translation, normalized_native_translation, example_phrase_de,
-             example_phrase_native, group_id, group_sync_id, notes, created_at,
+             example_phrase_native, group_id, group_sync_id, notes, literal_translation, created_at,
              updated_at, deleted_at)
         VALUES
-            (:sync_id, '', '', NULL, 'Andere', '', '', NULL, NULL, NULL, NULL, NULL,
+            (:sync_id, '', '', NULL, 'phrase', '', '', NULL, NULL, NULL, NULL, NULL, NULL,
              :created_at, :updated_at, :deleted_at);
     )"));
     insert.bindValue(QStringLiteral(":sync_id"), event.entityId.trimmed());

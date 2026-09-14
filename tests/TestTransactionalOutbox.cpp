@@ -26,7 +26,9 @@ private slots:
     void wordInsertCreatesContractOutboxEvent();
     void domainMutationRollsBackWhenOutboxWriteFails();
     void outboxWriteRollsBackWhenTransactionFailsAfterEventInsert();
+    void membershipUpdateRollsBackWhenOutboxWriteFails();
     void groupDeleteRecordsTombstoneAndAffectedWordUpdate();
+    void groupDeleteRollsBackMembershipRemovalWhenOutboxWriteFails();
     void reviewStatsIncrementCreatesOutboxEvent();
     void quizAnswerCreatesReviewStatsOnlySyncEvent();
     void sendAttemptKeepsActiveOutboxEventForRetry();
@@ -113,6 +115,39 @@ void TestTransactionalOutbox::outboxWriteRollsBackWhenTransactionFailsAfterEvent
     QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;")), 0);
 }
 
+void TestTransactionalOutbox::membershipUpdateRollsBackWhenOutboxWriteFails()
+{
+    DLGroupRepository groups(DLDatabaseManager::instance());
+    DLWordGroup first;
+    first.name = QStringLiteral("First");
+    DLWordGroup second;
+    second.name = QStringLiteral("Second");
+    const QString firstId = groups.insertGroup(first);
+    const QString secondId = groups.insertGroup(second);
+
+    DLWordRepository words(DLDatabaseManager::instance());
+    DLWord word;
+    word.germanWord = QStringLiteral("Haus");
+    word.nativeTranslation = QStringLiteral("house");
+    word.groupSyncIds = {firstId};
+    const QString wordId = words.insertWord(word);
+    QVERIFY(!wordId.isEmpty());
+
+    word = words.fetchWordById(wordId);
+    word.groupSyncIds = {secondId};
+    word.notes = QStringLiteral("must roll back");
+    DLDatabaseManager::instance().failAfterNextSyncOutboxWriteForTesting();
+    QVERIFY(!words.updateWord(word));
+
+    const DLWord stored = words.fetchWordById(wordId);
+    QCOMPARE(stored.groupSyncIds, QStringList{firstId});
+    QVERIFY(stored.notes.isEmpty());
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events WHERE entity_id = :id AND operation = 'update';"),
+                 {{QStringLiteral(":id"), wordId}}),
+             0);
+}
+
 void TestTransactionalOutbox::groupDeleteRecordsTombstoneAndAffectedWordUpdate()
 {
     DLGroupRepository groups(DLDatabaseManager::instance());
@@ -137,6 +172,41 @@ void TestTransactionalOutbox::groupDeleteRecordsTombstoneAndAffectedWordUpdate()
                  QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events WHERE entity_type = 'word' AND entity_id = :id AND operation = 'update';"),
                  {{ QStringLiteral(":id"), wordId }}),
              1);
+
+    const QVariantMap wordUpdate = DLDatabaseManager::instance().selectOneRow(
+        QStringLiteral("SELECT envelope_json FROM sync_outbox_events WHERE entity_type = 'word' AND entity_id = :id AND operation = 'update';"),
+        {{QStringLiteral(":id"), wordId}});
+    const QJsonObject payload = QJsonDocument::fromJson(
+        wordUpdate.value(QStringLiteral("envelope_json")).toString().toUtf8()).object()
+                                    .value(QStringLiteral("payload")).toObject();
+    QVERIFY(payload.value(QStringLiteral("group_ids")).toArray().isEmpty());
+    QCOMPARE(payload.value(QStringLiteral("german_word")).toString(), word.germanWord);
+}
+
+void TestTransactionalOutbox::groupDeleteRollsBackMembershipRemovalWhenOutboxWriteFails()
+{
+    DLGroupRepository groups(DLDatabaseManager::instance());
+    DLWordGroup group;
+    group.name = QStringLiteral("Protected");
+    const QString groupId = groups.insertGroup(group);
+
+    DLWordRepository words(DLDatabaseManager::instance());
+    DLWord word;
+    word.germanWord = QStringLiteral("Baum");
+    word.nativeTranslation = QStringLiteral("tree");
+    word.groupSyncIds = {groupId};
+    const QString wordId = words.insertWord(word);
+    QVERIFY(!wordId.isEmpty());
+
+    DLDatabaseManager::instance().failAfterNextSyncOutboxWriteForTesting();
+    QVERIFY(!groups.deleteGroup(groupId));
+
+    QCOMPARE(groups.fetchGroupById(groupId).syncId, groupId);
+    QCOMPARE(words.fetchWordById(wordId).groupSyncIds, QStringList{groupId});
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events WHERE entity_id = :id AND operation = 'delete';"),
+                 {{QStringLiteral(":id"), groupId}}),
+             0);
 }
 
 void TestTransactionalOutbox::reviewStatsIncrementCreatesOutboxEvent()

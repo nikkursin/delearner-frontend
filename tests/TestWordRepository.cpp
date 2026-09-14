@@ -2,6 +2,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QUuid>
 
 #include "DLTestSupport.h"
@@ -36,6 +39,7 @@ private slots:
     void insertingWordWithGroupStoresRelation();
     void deletingGroupSetsRelatedWordGroupIdToNull();
     void multiGroupMembershipCardinalityAndDeduplication();
+    void updatingMembershipsWritesFullCurrentState();
     void deletingOneGroupPreservesWordAndOtherMemberships();
     void newFieldsRoundTripWithoutLoss();
 
@@ -332,6 +336,60 @@ void TestWordRepository::multiGroupMembershipCardinalityAndDeduplication()
     QCOMPARE(DLDatabaseManager::instance().selectInt(
                  QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events WHERE entity_type = 'word';")),
              1);
+}
+
+void TestWordRepository::updatingMembershipsWritesFullCurrentState()
+{
+    DLGroupRepository groups(DLDatabaseManager::instance());
+    QStringList groupIds;
+    for (int i = 0; i < 4; ++i) {
+        DLWordGroup group;
+        group.name = QStringLiteral("Group %1").arg(i);
+        groupIds.append(groups.insertGroup(group));
+    }
+
+    DLWordRepository words(DLDatabaseManager::instance());
+    DLWord value = word(QStringLiteral("reisen"), QStringLiteral("travel"), QStringLiteral("Verb"));
+    value.groupSyncIds = {groupIds.at(0)};
+    const QString wordId = words.insertWord(value);
+    QVERIFY(!wordId.isEmpty());
+
+    value = words.fetchWordById(wordId);
+    value.groupSyncIds = {groupIds.at(1), groupIds.at(2), groupIds.at(3), groupIds.at(1)};
+    value.notes = QStringLiteral("updated memo");
+    value.verbForms.praesensThirdPersonForm = QStringLiteral("reist");
+    QVERIFY2(words.updateWord(value), qPrintable(DLDatabaseManager::instance().lastError()));
+
+    const DLWord stored = words.fetchWordById(wordId);
+    QStringList expectedGroupIds = {groupIds.at(1), groupIds.at(2), groupIds.at(3)};
+    QStringList storedGroupIds = stored.groupSyncIds;
+    expectedGroupIds.sort();
+    storedGroupIds.sort();
+    QCOMPARE(storedGroupIds, expectedGroupIds);
+    QCOMPARE(stored.notes, value.notes);
+    QCOMPARE(stored.verbForms.praesensThirdPersonForm, value.verbForms.praesensThirdPersonForm);
+
+    const QVariantMap outbox = DLDatabaseManager::instance().selectOneRow(QStringLiteral(R"(
+        SELECT envelope_json
+        FROM sync_outbox_events
+        WHERE entity_id = :entity_id AND operation = 'update'
+        ORDER BY created_at DESC, rowid DESC
+        LIMIT 1;
+    )"), {{QStringLiteral(":entity_id"), wordId}});
+    const QJsonObject payload = QJsonDocument::fromJson(
+        outbox.value(QStringLiteral("envelope_json")).toString().toUtf8()).object()
+                                    .value(QStringLiteral("payload")).toObject();
+    QCOMPARE(payload.value(QStringLiteral("group_ids")).toArray().size(), 3);
+    QCOMPARE(payload.value(QStringLiteral("notes")).toString(), value.notes);
+    QCOMPARE(payload.value(QStringLiteral("praesens_third_person_form")).toString(),
+             value.verbForms.praesensThirdPersonForm);
+    QVERIFY(payload.contains(QStringLiteral("literal_translation")));
+    QVERIFY(payload.contains(QStringLiteral("plural_form")));
+    QVERIFY(payload.contains(QStringLiteral("praeteritum_form")));
+    QVERIFY(payload.contains(QStringLiteral("partizip_ii_form")));
+    QVERIFY(payload.contains(QStringLiteral("positive_form")));
+    QVERIFY(payload.contains(QStringLiteral("comparative_form")));
+    QVERIFY(payload.contains(QStringLiteral("superlative_form")));
 }
 
 void TestWordRepository::deletingOneGroupPreservesWordAndOtherMemberships()

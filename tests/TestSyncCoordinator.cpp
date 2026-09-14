@@ -282,6 +282,7 @@ void TestSyncCoordinator::staleDeviceRebootstrapsReplaysOriginalEventAndConverge
         { QStringLiteral("ownerUserId"), DLTestSupport::testUserId() },
         { QStringLiteral("name"), QStringLiteral("Newer server edit") },
         { QStringLiteral("color_hex"), QStringLiteral("#2F80ED") },
+        { QStringLiteral("icon_key"), QStringLiteral("travel") },
         { QStringLiteral("created_at"), olderTimestamp },
         { QStringLiteral("updated_at"), newerTimestamp }
     };

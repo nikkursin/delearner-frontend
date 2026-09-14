@@ -68,6 +68,7 @@ QVariantMap TestBootstrapStateRestorer::bootstrapResponse(qint64 serverSequence)
         { QStringLiteral("ownerUserId"), DLTestSupport::testUserId() },
         { QStringLiteral("name"), QStringLiteral("Travel") },
         { QStringLiteral("color_hex"), QStringLiteral("#2F80ED") },
+        { QStringLiteral("icon_key"), QStringLiteral("travel") },
         { QStringLiteral("created_at"), QStringLiteral("2026-01-15T08:30:00Z") },
         { QStringLiteral("updated_at"), QStringLiteral("2026-01-15T08:30:00Z") }
     };
@@ -78,14 +79,16 @@ QVariantMap TestBootstrapStateRestorer::bootstrapResponse(qint64 serverSequence)
         { QStringLiteral("german_word"), QStringLiteral("die Fahrkarte") },
         { QStringLiteral("normalized_german_word"), QStringLiteral("fahrkarte") },
         { QStringLiteral("article"), QStringLiteral("die") },
-        { QStringLiteral("part_of_speech"), QStringLiteral("Nomen") },
+        { QStringLiteral("part_of_speech"), QStringLiteral("noun") },
         { QStringLiteral("native_translation"), QStringLiteral("ticket") },
         { QStringLiteral("normalized_native_translation"), QStringLiteral("ticket") },
         { QStringLiteral("example_phrase_de"), QStringLiteral("Ich kaufe eine Fahrkarte nach Berlin.") },
         { QStringLiteral("example_phrase_native"), QStringLiteral("I am buying a ticket to Berlin.") },
-        { QStringLiteral("group_id"), kGroupId },
+        { QStringLiteral("group_ids"), QVariantList{kGroupId} },
         { QStringLiteral("notes"), QStringLiteral("Common travel vocabulary.") },
+        { QStringLiteral("literal_translation"), QVariant() },
         { QStringLiteral("plural_form"), QStringLiteral("die Fahrkarten") },
+        { QStringLiteral("praesens_third_person_form"), QVariant() },
         { QStringLiteral("praeteritum_form"), QVariant() },
         { QStringLiteral("partizip_ii_form"), QVariant() },
         { QStringLiteral("positive_form"), QVariant() },
@@ -156,6 +159,7 @@ QVariantMap TestBootstrapStateRestorer::catchUpDownloadResponse(qint64 serverSeq
         { QStringLiteral("ownerUserId"), DLTestSupport::testUserId() },
         { QStringLiteral("name"), QStringLiteral("Travel updated during bootstrap") },
         { QStringLiteral("color_hex"), QStringLiteral("#27AE60") },
+        { QStringLiteral("icon_key"), QStringLiteral("travel") },
         { QStringLiteral("created_at"), QStringLiteral("2026-01-15T08:30:00Z") },
         { QStringLiteral("updated_at"), QStringLiteral("2026-01-15T08:45:00Z") }
     };

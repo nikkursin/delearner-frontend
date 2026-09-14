@@ -238,6 +238,7 @@ void TestDeviceIdentityAndSyncContext::syncRequestsAttachBearerAndDeviceContext(
         {QStringLiteral("ownerUserId"), session.userId},
         {QStringLiteral("name"), QStringLiteral("Travel")},
         {QStringLiteral("color_hex"), QStringLiteral("#2F80ED")},
+        {QStringLiteral("icon_key"), QStringLiteral("travel")},
         {QStringLiteral("created_at"), QStringLiteral("2026-01-15T08:30:00Z")},
         {QStringLiteral("updated_at"), QStringLiteral("2026-01-15T08:30:00Z")},
     };
