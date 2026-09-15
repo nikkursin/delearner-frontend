@@ -231,11 +231,41 @@ ColumnLayout {
             }
         }
 
-        appStateManager.goWordsPage()
+        if (editMode)
+            appStateManager.openWordDetails(wordId, true)
+        else
+            appStateManager.goWordsPage()
     }
 
     function cancel() {
+        if (editMode) appStateManager.openWordDetails(wordId)
+        else appStateManager.goWordsPage()
+    }
+
+    function deleteWord() {
+        if (!appStateManager.deleteWord(wordId)) {
+            errorMessage = appStateManager.lastError || "Unable to delete this word."
+            return
+        }
         appStateManager.goWordsPage()
+    }
+
+    Dialog {
+        id: deleteDialog
+        objectName: "deleteWordDialog"
+        parent: Overlay.overlay
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+        title: "Delete word?"
+        modal: true
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        width: Math.min(root.width, 360)
+        Label {
+            width: parent.width
+            text: "Permanently delete this word from all groups and your vocabulary?"
+            wrapMode: Text.WordWrap
+        }
+        onAccepted: root.deleteWord()
     }
 
     Item {
@@ -584,6 +614,29 @@ ColumnLayout {
             background: Rectangle {
                 radius: 26
                 color: saveButton.enabled ? "#858585" : "#dddddd"
+            }
+        }
+
+        Button {
+            id: deleteButton
+            objectName: "deleteWordButton"
+            visible: root.editMode
+            Layout.fillWidth: true
+            Layout.preferredHeight: 52
+            text: "Delete Word"
+            onClicked: deleteDialog.open()
+            contentItem: Text {
+                text: deleteButton.text
+                color: root.red
+                font.pixelSize: 16
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+            background: Rectangle {
+                radius: 26
+                color: "transparent"
+                border.color: root.red
+                border.width: 1
             }
         }
 

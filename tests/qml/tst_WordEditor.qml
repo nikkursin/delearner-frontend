@@ -14,11 +14,17 @@ TestCase {
         property string lastError: ""
         property var stored: ({})
         property var saved: ({})
+        property bool fail: false
+        property string destination: ""
+        property bool notice: false
+        property string deleted: ""
+        function openWordDetails(id, changesSaved) { destination = id; notice = !!changesSaved }
+        function deleteWord(id) { if (fail) return false; deleted = id; return true }
         function availableGroups() { return [1,2,3,4,5].map(n => ({id: String(n), name: "Group " + n})) }
         function wordById(id) { return stored }
-        function updateWord(id, payload) { saved = payload; return true }
+        function updateWord(id, payload) { if (fail) return false; saved = payload; return true }
         function createWord(payload) { saved = payload; return "new" }
-        function goWordsPage() {}
+        function goWordsPage() { destination = "words" }
     }
     Component { id: editor; DLWordEditor { width: tests.width - 40 } }
     Component {
@@ -31,6 +37,42 @@ TestCase {
     }
     Component { id: selector; DLGroupSelector {} }
     function field(page, name) { return findChild(page, name) }
+    function init() {
+        appStateManager.fail = false
+        appStateManager.destination = ""
+        appStateManager.notice = false
+        appStateManager.deleted = ""
+    }
+    function test_saveFailureCancelAndDelete() {
+        appStateManager.stored = {id: "word", german_word: "Tisch", native_translation: "table", part_of_speech: "noun", article: "der", group_ids: ["1", "2"]}
+        var page = createTemporaryObject(editor, tests, {editMode: true, wordId: "word"})
+        appStateManager.fail = true
+        page.saveWord()
+        compare(appStateManager.destination, "")
+        verify(!appStateManager.notice)
+        verify(page.errorMessage.length > 0)
+        appStateManager.fail = false
+        page.saveWord()
+        compare(appStateManager.destination, "word")
+        verify(appStateManager.notice)
+        page.cancel()
+        verify(!appStateManager.notice)
+        var dialog = field(page, "deleteWordDialog")
+        field(page, "deleteWordButton").clicked()
+        verify(dialog.opened)
+        dialog.reject()
+        compare(appStateManager.deleted, "")
+        page.selectedGroupIds = ["2"]
+        compare(appStateManager.deleted, "")
+        appStateManager.fail = true
+        page.deleteWord()
+        compare(appStateManager.deleted, "")
+        appStateManager.fail = false
+        dialog.open()
+        dialog.accept()
+        compare(appStateManager.deleted, "word")
+        compare(appStateManager.destination, "words")
+    }
     function test_groupSelection() {
         var popup = createTemporaryObject(selector, tests, {groups: appStateManager.availableGroups()})
         popup.openSelection(["1"])

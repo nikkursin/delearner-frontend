@@ -109,7 +109,8 @@ public:
     Q_INVOKABLE bool importDatabaseReplace(const QString& sourcePath);
     Q_INVOKABLE bool importDatabaseMerge(const QString& sourcePath);
     Q_INVOKABLE bool deleteAllData();
-    Q_INVOKABLE void openWordDetails(const QString& syncId);
+    Q_INVOKABLE void openWordDetails(const QString& syncId, bool changesSaved = false);
+    Q_INVOKABLE bool takeWordSavedNotification();
     Q_INVOKABLE void openEditWord(const QString& syncId);
 
     Q_INVOKABLE QVariantList availableQuizModes();
@@ -164,6 +165,7 @@ private:
     QString m_lastError;
     QString m_databasePath;
     QString m_selectedWordId;
+    bool m_wordSavedNotification = false;
     QString m_selectedGroupId;
     QString m_authState;
     bool m_authBusy = false;

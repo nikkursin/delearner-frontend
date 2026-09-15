@@ -46,6 +46,8 @@ private slots:
     void manualDiagnosticSyncUsesExistingCoordinator();
     void offlineManualSyncDoesNotBypassNetworkRestoration();
     void repeatedManualDiagnosticTriggersCoalesceOneFollowUpSync();
+    void wordSavedNotificationIsConsumedOnce();
+    void wordEditPreservesReviewStatistics();
     void groupEditorPersistsMetadataAndPreservesWordsOnDelete();
     void groupDetailsMembershipActionsAreAtomicAndBounded();
     void groupLoadFailureIsNotReportedAsEmptySuccess();
@@ -219,6 +221,56 @@ void TestAppStateAuthBootstrap::cleanup()
     } else {
         qunsetenv("DELEARNER_API_BASE_URL");
     }
+}
+
+void TestAppStateAuthBootstrap::wordEditPreservesReviewStatistics()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("edit.sqlite"));
+    QVERIFY(createExistingLocalDatabase(path));
+    DLAuthSessionStore store(path + QStringLiteral(".auth.json"));
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(path);
+    const QString id = manager.createWord({
+        {QStringLiteral("german_word"), QStringLiteral("schön")},
+        {QStringLiteral("native_translation"), QStringLiteral("beautiful")},
+        {QStringLiteral("part_of_speech"), QStringLiteral("adjective")},
+        {QStringLiteral("positive_form"), QStringLiteral("schön")},
+        {QStringLiteral("comparative_form"), QStringLiteral("schöner")},
+        {QStringLiteral("notes"), QStringLiteral("memo")}
+    });
+    QVERIFY2(!id.isEmpty(), qPrintable(manager.lastError()));
+    auto& database = DLDatabaseManager::instance();
+    DLReviewStatsRepository reviews(database);
+    QVERIFY(reviews.incrementCorrectAnswer(id));
+    QVERIFY(reviews.incrementWrongAnswer(id));
+    const auto before = database.selectRows(QStringLiteral("SELECT * FROM word_review_stats ORDER BY word_id"));
+    auto edited = manager.wordById(id);
+    edited.insert(QStringLiteral("native_translation"), QStringLiteral("beautiful, nice"));
+    QVERIFY(manager.updateWord(id, edited));
+    manager.openEditWord(id);
+    manager.openWordDetails(id, true);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::WordDetails);
+    const auto reloaded = manager.wordById(id);
+    QCOMPARE(reloaded.value(QStringLiteral("native_translation")).toString(), QStringLiteral("beautiful, nice"));
+    QCOMPARE(reloaded.value(QStringLiteral("positive_form")).toString(), QStringLiteral("schön"));
+    QCOMPARE(reloaded.value(QStringLiteral("notes")).toString(), QStringLiteral("memo"));
+    QCOMPARE(database.selectRows(QStringLiteral("SELECT * FROM word_review_stats ORDER BY word_id")), before);
+}
+
+void TestAppStateAuthBootstrap::wordSavedNotificationIsConsumedOnce()
+{
+    DLAppStateManager manager;
+    QVERIFY(!manager.takeWordSavedNotification());
+    manager.openWordDetails(QStringLiteral("word"), true);
+    QCOMPARE(manager.selectedWordId(), QStringLiteral("word"));
+    QVERIFY(manager.takeWordSavedNotification());
+    QVERIFY(!manager.takeWordSavedNotification());
+    manager.openWordDetails(QStringLiteral("word"), true);
+    manager.openWordDetails(QStringLiteral("other-word"));
+    QVERIFY(!manager.takeWordSavedNotification());
 }
 
 void TestAppStateAuthBootstrap::freshInstallRoutesToOnboardingWithoutOpeningDatabase()

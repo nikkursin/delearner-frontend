@@ -706,13 +706,21 @@ bool DLAppStateManager::deleteAllData()
     return success;
 }
 
-void DLAppStateManager::openWordDetails(const QString& syncId)
+bool DLAppStateManager::takeWordSavedNotification()
+{
+    const bool pending = m_wordSavedNotification;
+    m_wordSavedNotification = false;
+    return pending;
+}
+
+void DLAppStateManager::openWordDetails(const QString& syncId, bool changesSaved)
 {
     if (syncId.trimmed().isEmpty()) {
         setLastError(QStringLiteral("Invalid word id."));
         return;
     }
 
+    m_wordSavedNotification = changesSaved;
     setSelectedWordId(syncId.trimmed());
     setLastError(QString());
     navigateTo(WordDetails);
