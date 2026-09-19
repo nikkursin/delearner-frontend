@@ -28,6 +28,7 @@ private slots:
     void nounQueriesAcceptCurrentNounLabels();
     void groupFilteringWorksForQuizQueries();
     void partOfSpeechFilteringWorks();
+    void customTranslationFiltersUseGroupUnionAndDeduplicateWords();
 
 private:
     QString m_dbPath;
@@ -164,6 +165,37 @@ void TestQuizRepository::partOfSpeechFilteringWorks()
     const QList<DLWord> verbs = repository.fetchTranslationQuizWords(10, QString(), QStringLiteral("Verb"));
     QCOMPARE(verbs.size(), 1);
     QCOMPARE(verbs.first().partOfSpeech, QStringLiteral("Verb"));
+}
+
+void TestQuizRepository::customTranslationFiltersUseGroupUnionAndDeduplicateWords()
+{
+    DLGroupRepository groups(DLDatabaseManager::instance());
+    DLWordGroup basics;
+    basics.name = QStringLiteral("Basics");
+    DLWordGroup travel;
+    travel.name = QStringLiteral("Travel");
+    const QString basicsId = groups.insertGroup(basics);
+    const QString travelId = groups.insertGroup(travel);
+
+    DLWordRepository words(DLDatabaseManager::instance());
+    DLWord shared = word(QStringLiteral("gehen"), QStringLiteral("go"), QStringLiteral("Verb"));
+    shared.groupSyncIds = { basicsId, travelId };
+    QVERIFY(!words.insertWord(shared).isEmpty());
+    QVERIFY(!words.insertWord(word(QStringLiteral("kommen"), QStringLiteral("come"), QStringLiteral("Verb"), QString(), travelId)).isEmpty());
+    QVERIFY(!words.insertWord(word(QStringLiteral("Haus"), QStringLiteral("house"), QStringLiteral("Nomen"), QStringLiteral("das"), basicsId)).isEmpty());
+
+    DLQuizRepository repository(DLDatabaseManager::instance());
+    const QList<DLWord> filtered = repository.fetchTranslationQuizWords(
+        { basicsId, travelId },
+        { QStringLiteral("Verb") });
+    QCOMPARE(filtered.size(), 2);
+
+    QSet<QString> wordIds;
+    for (const DLWord& candidate : filtered) {
+        wordIds.insert(candidate.syncId);
+        QCOMPARE(candidate.partOfSpeech, QStringLiteral("Verb"));
+    }
+    QCOMPARE(wordIds.size(), 2);
 }
 
 QTEST_MAIN(TestQuizRepository)

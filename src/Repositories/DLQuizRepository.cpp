@@ -50,6 +50,48 @@ QList<DLWord> DLQuizRepository::fetchTranslationQuizWords(int limit, const QStri
     return fetchWords(sql, args);
 }
 
+QList<DLWord> DLQuizRepository::fetchTranslationQuizWords(const QStringList& groupSyncIds,
+                                                          const QStringList& partsOfSpeech)
+{
+    QString sql = QStringLiteral(R"(
+        SELECT %1
+        FROM %2
+        WHERE w.deleted_at IS NULL
+          AND TRIM(COALESCE(w.native_translation, '')) != ''
+    )").arg(DLWordRepository::wordSelectColumns(), DLWordRepository::wordFromClause());
+    QVariantMap args;
+
+    QStringList partPlaceholders;
+    for (int i = 0; i < partsOfSpeech.size(); ++i) {
+        const QString placeholder = QStringLiteral(":part_of_speech_%1").arg(i);
+        partPlaceholders.append(placeholder);
+        args.insert(placeholder, partsOfSpeech.at(i).trimmed());
+    }
+    if (!partPlaceholders.isEmpty()) {
+        sql += QStringLiteral(" AND w.part_of_speech IN (%1)").arg(partPlaceholders.join(QStringLiteral(", ")));
+    }
+
+    QStringList groupPlaceholders;
+    for (int i = 0; i < groupSyncIds.size(); ++i) {
+        const QString placeholder = QStringLiteral(":group_sync_id_%1").arg(i);
+        groupPlaceholders.append(placeholder);
+        args.insert(placeholder, groupSyncIds.at(i).trimmed());
+    }
+    if (!groupPlaceholders.isEmpty()) {
+        sql += QStringLiteral(R"(
+            AND EXISTS (
+                SELECT 1
+                FROM word_group_memberships membership
+                WHERE membership.word_id = w.id
+                  AND membership.group_sync_id IN (%1)
+            )
+        )").arg(groupPlaceholders.join(QStringLiteral(", ")));
+    }
+
+    sql += QStringLiteral(" ORDER BY RANDOM();");
+    return fetchWords(sql, args);
+}
+
 QList<DLWord> DLQuizRepository::fetchNouns(const QString& groupSyncId)
 {
     QString sql = QStringLiteral(R"(

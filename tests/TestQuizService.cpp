@@ -25,6 +25,8 @@ private slots:
 
     void homeDataClassifiesAndDeduplicatesWords();
     void defaultLaunchUsesAvailableQuestionCount();
+    void customTranslationSetupFiltersAndDeduplicatesWords();
+    void customTranslationSetupSupportsBothDirectionsAndOneQuestion();
 
 private:
     QString insertWord(const QString& german, const QString& native, const QStringList& groupIds = {});
@@ -130,6 +132,66 @@ void TestQuizService::defaultLaunchUsesAvailableQuestionCount()
     QVERIFY2(service.startDefaultQuiz(QStringLiteral("translation")), qPrintable(service.lastError()));
     QCOMPARE(service.activeQuizType(), QStringLiteral("translation"));
     QCOMPARE(service.session().progress().value(QStringLiteral("total")).toInt(), 3);
+}
+
+void TestQuizService::customTranslationSetupFiltersAndDeduplicatesWords()
+{
+    DLGroupRepository groups(DLDatabaseManager::instance());
+    DLWordGroup basics;
+    basics.name = QStringLiteral("Basics");
+    DLWordGroup travel;
+    travel.name = QStringLiteral("Travel");
+    const QString basicsId = groups.insertGroup(basics);
+    const QString travelId = groups.insertGroup(travel);
+
+    const QString hardId = insertWord(QStringLiteral("gehen"), QStringLiteral("go"), { basicsId, travelId });
+    const QString learningId = insertWord(QStringLiteral("kommen"), QStringLiteral("come"), { travelId });
+    const QString masteredId = insertWord(QStringLiteral("sehen"), QStringLiteral("see"), { basicsId });
+    setStats(hardId, 1, 2);
+    setStats(masteredId, 9, 1);
+
+    DLQuizService service(DLDatabaseManager::instance());
+    QCOMPARE(service.availableTranslationQuizQuestionCount(
+                 { basicsId, travelId },
+                 { QStringLiteral("Verb") },
+                 { QStringLiteral("hard"), QStringLiteral("learning") }),
+             2);
+    QVERIFY(service.canStartTranslationQuiz(
+        { basicsId, travelId },
+        { QStringLiteral("Verb") },
+        { QStringLiteral("hard"), QStringLiteral("learning") },
+        2,
+        QStringLiteral("german_to_native")));
+    QVERIFY(!service.canStartTranslationQuiz(
+        { basicsId, travelId },
+        { QStringLiteral("Verb") },
+        { QStringLiteral("hard"), QStringLiteral("learning") },
+        3,
+        QStringLiteral("german_to_native")));
+    QCOMPARE(service.lastError(), QStringLiteral("This setup only has 2 available words."));
+    QCOMPARE(service.availableTranslationQuizQuestionCount(
+                 {},
+                 {},
+                 { QStringLiteral("hard"), QStringLiteral("learning"), QStringLiteral("mastered") }),
+             0);
+    QVERIFY(!learningId.isEmpty());
+}
+
+void TestQuizService::customTranslationSetupSupportsBothDirectionsAndOneQuestion()
+{
+    QVERIFY(!insertWord(QStringLiteral("gehen"), QStringLiteral("go")).isEmpty());
+
+    DLQuizService service(DLDatabaseManager::instance());
+    const QStringList parts = { QStringLiteral("Verb") };
+    const QStringList states = { QStringLiteral("learning") };
+    QVERIFY2(service.startTranslationQuiz({}, parts, states, 1, QStringLiteral("native_to_german")),
+             qPrintable(service.lastError()));
+
+    const QVariantMap question = service.session().currentQuestion();
+    QCOMPARE(question.value(QStringLiteral("prompt")).toString(), QStringLiteral("go"));
+    QCOMPARE(question.value(QStringLiteral("answer")).toString(), QStringLiteral("gehen"));
+    QCOMPARE(question.value(QStringLiteral("instruction")).toString(), QStringLiteral("Choose the German translation."));
+    QCOMPARE(question.value(QStringLiteral("options")).toList().size(), 1);
 }
 
 QTEST_MAIN(TestQuizService)

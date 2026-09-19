@@ -759,6 +759,18 @@ int DLAppStateManager::availableQuizQuestionCount(const QString& type, const QSt
     return count;
 }
 
+int DLAppStateManager::availableTranslationQuizQuestionCount(const QStringList& groupSyncIds,
+                                                             const QStringList& partsOfSpeech,
+                                                             const QStringList& learningStates)
+{
+    const int count = m_quizService->availableTranslationQuizQuestionCount(
+        groupSyncIds,
+        partsOfSpeech,
+        learningStates);
+    setLastError(m_quizService->lastError());
+    return count;
+}
+
 QString DLAppStateManager::selectedQuizType() const
 {
     return m_quizService->selectedQuizType();
@@ -780,6 +792,42 @@ bool DLAppStateManager::startQuiz(const QString& type, const QString& groupSyncI
         navigateTo(m_quizService->activeQuizType() == QStringLiteral("article")
                        ? ArticleQuizSessionPage
                        : TranslationQuizSessionPage);
+    }
+    return success;
+}
+
+bool DLAppStateManager::canStartTranslationQuiz(const QStringList& groupSyncIds,
+                                                const QStringList& partsOfSpeech,
+                                                const QStringList& learningStates,
+                                                int questionCount,
+                                                const QString& direction)
+{
+    const bool success = m_quizService->canStartTranslationQuiz(
+        groupSyncIds,
+        partsOfSpeech,
+        learningStates,
+        questionCount,
+        direction);
+    setLastError(m_quizService->lastError());
+    return success;
+}
+
+bool DLAppStateManager::startTranslationQuiz(const QStringList& groupSyncIds,
+                                             const QStringList& partsOfSpeech,
+                                             const QStringList& learningStates,
+                                             int questionCount,
+                                             const QString& direction)
+{
+    const bool success = m_quizService->startTranslationQuiz(
+        groupSyncIds,
+        partsOfSpeech,
+        learningStates,
+        questionCount,
+        direction);
+    setLastError(m_quizService->lastError());
+    if (success) {
+        emit quizStateChanged();
+        navigateTo(TranslationQuizSessionPage);
     }
     return success;
 }

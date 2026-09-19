@@ -126,6 +126,15 @@ int DLQuizService::availableQuizQuestionCount(const QString& type, const QString
     return count;
 }
 
+int DLQuizService::availableTranslationQuizQuestionCount(const QStringList& groupSyncIds,
+                                                         const QStringList& partsOfSpeech,
+                                                         const QStringList& learningStates)
+{
+    const int count = eligibleTranslationWords(groupSyncIds, partsOfSpeech, learningStates).size();
+    m_lastError.clear();
+    return count;
+}
+
 bool DLQuizService::canStartQuiz(const QString& type, const QString& groupSyncId, int questionCount, const QString& partOfSpeech)
 {
     const QuizType quizType = quizTypeFromString(type);
@@ -156,6 +165,46 @@ bool DLQuizService::canStartQuiz(const QString& type, const QString& groupSyncId
             .arg(availableCount)
             .arg(availableCount == 1 ? QStringLiteral("question") : QStringLiteral("questions"));
         qCWarning(dlService) << "Rejected quiz start: requested more questions than available";
+        return false;
+    }
+
+    m_lastError.clear();
+    return true;
+}
+
+bool DLQuizService::canStartTranslationQuiz(const QStringList& groupSyncIds,
+                                            const QStringList& partsOfSpeech,
+                                            const QStringList& learningStates,
+                                            int questionCount,
+                                            const QString& direction)
+{
+    if (direction != QStringLiteral("german_to_native")
+        && direction != QStringLiteral("native_to_german")) {
+        m_lastError = QStringLiteral("Choose a translation direction.");
+        return false;
+    }
+    if (partsOfSpeech.isEmpty()) {
+        m_lastError = QStringLiteral("Select at least one part of speech.");
+        return false;
+    }
+    if (learningStates.isEmpty()) {
+        m_lastError = QStringLiteral("Select at least one learning state.");
+        return false;
+    }
+    if (questionCount <= 0) {
+        m_lastError = QStringLiteral("Choose at least 1 question.");
+        return false;
+    }
+
+    const int availableCount = eligibleTranslationWords(groupSyncIds, partsOfSpeech, learningStates).size();
+    if (availableCount == 0) {
+        m_lastError = QStringLiteral("No words match the selected filters.");
+        return false;
+    }
+    if (questionCount > availableCount) {
+        m_lastError = QStringLiteral("This setup only has %1 available %2.")
+            .arg(availableCount)
+            .arg(availableCount == 1 ? QStringLiteral("word") : QStringLiteral("words"));
         return false;
     }
 
@@ -196,6 +245,36 @@ bool DLQuizService::startQuiz(const QString& type, const QString& groupSyncId, i
     m_selectedQuizType = quizType;
     m_session.start(quizTypeToString(quizType), quizTypeTitle(quizType), groupSyncId, questions);
     qCInfo(dlQuiz) << "Started quiz with question count" << questions.size();
+    m_lastError.clear();
+    return true;
+}
+
+bool DLQuizService::startTranslationQuiz(const QStringList& groupSyncIds,
+                                         const QStringList& partsOfSpeech,
+                                         const QStringList& learningStates,
+                                         int questionCount,
+                                         const QString& direction)
+{
+    if (!canStartTranslationQuiz(groupSyncIds, partsOfSpeech, learningStates, questionCount, direction)) {
+        return false;
+    }
+
+    const QList<DLWord> pool = eligibleTranslationWords(groupSyncIds, partsOfSpeech, learningStates);
+    QList<DLWord> questionWords = pool;
+    std::shuffle(questionWords.begin(), questionWords.end(), *QRandomGenerator::global());
+    const QList<DLQuizQuestion> questions = buildQuestions(
+        TranslationQuiz,
+        questionWords,
+        pool,
+        std::min(questionCount, static_cast<int>(questionWords.size())),
+        direction);
+    if (questions.isEmpty()) {
+        m_lastError = QStringLiteral("Unable to build quiz questions.");
+        return false;
+    }
+
+    m_selectedQuizType = TranslationQuiz;
+    m_session.start(quizTypeToString(TranslationQuiz), quizTypeTitle(TranslationQuiz), QString(), questions);
     m_lastError.clear();
     return true;
 }
@@ -306,14 +385,60 @@ int DLQuizService::availableQuestionCount(QuizType type, const QString& groupSyn
     return 0;
 }
 
+QList<DLWord> DLQuizService::eligibleTranslationWords(const QStringList& groupSyncIds,
+                                                      const QStringList& partsOfSpeech,
+                                                      const QStringList& learningStates) const
+{
+    if (partsOfSpeech.isEmpty() || learningStates.isEmpty()) {
+        return {};
+    }
+
+    QSet<QString> wantedStates;
+    for (const QString& state : learningStates) {
+        wantedStates.insert(state.trimmed().toLower());
+    }
+
+    const QList<DLWord> candidates = DLQuizRepository(m_database).fetchTranslationQuizWords(
+        groupSyncIds,
+        partsOfSpeech);
+    QList<DLWord> eligible;
+    QSet<QString> seenWordIds;
+    for (const DLWord& word : candidates) {
+        if (word.syncId.isEmpty()
+            || seenWordIds.contains(word.syncId)
+            || !wantedStates.contains(learningStateForWord(word))) {
+            continue;
+        }
+        seenWordIds.insert(word.syncId);
+        eligible.append(word);
+    }
+    return eligible;
+}
+
+QString DLQuizService::learningStateForWord(const DLWord& word) const
+{
+    const int attempts = word.reviewStats.correctAnswers + word.reviewStats.wrongAnswers;
+    const double successRate = attempts > 0
+        ? static_cast<double>(word.reviewStats.correctAnswers) / attempts
+        : 0.0;
+    if (attempts > 5 && successRate >= 0.9) {
+        return QStringLiteral("mastered");
+    }
+    if (attempts > 0 && successRate < 0.4) {
+        return QStringLiteral("hard");
+    }
+    return QStringLiteral("learning");
+}
+
 QList<DLQuizQuestion> DLQuizService::buildQuestions(QuizType type,
                                                     const QList<DLWord>& questionWords,
                                                     const QList<DLWord>& pool,
-                                                    int limit) const
+                                                    int limit,
+                                                    const QString& translationDirection) const
 {
     QList<DLQuizQuestion> questions;
     for (int i = 0; i < limit; ++i) {
-        const DLQuizQuestion question = buildQuestion(type, questionWords.at(i), pool);
+        const DLQuizQuestion question = buildQuestion(type, questionWords.at(i), pool, translationDirection);
         if (!question.wordId.isEmpty()) {
             questions.append(question);
         }
@@ -321,7 +446,10 @@ QList<DLQuizQuestion> DLQuizService::buildQuestions(QuizType type,
     return questions;
 }
 
-DLQuizQuestion DLQuizService::buildQuestion(QuizType type, const DLWord& word, const QList<DLWord>& pool) const
+DLQuizQuestion DLQuizService::buildQuestion(QuizType type,
+                                            const DLWord& word,
+                                            const QList<DLWord>& pool,
+                                            const QString& translationDirection) const
 {
     const QString germanWord = word.germanWord.trimmed();
     if (word.syncId.trimmed().isEmpty() || germanWord.isEmpty()) {
@@ -355,21 +483,30 @@ DLQuizQuestion DLQuizService::buildQuestion(QuizType type, const DLWord& word, c
             return {};
         }
 
-        question.instruction = QStringLiteral("Choose the native translation.");
-        question.answer = translation;
-        question.options = answerOptionsForTranslation(word, pool);
+        const bool nativeToGerman = translationDirection == QStringLiteral("native_to_german");
+        question.prompt = nativeToGerman ? translation : germanWord;
+        question.instruction = nativeToGerman
+            ? QStringLiteral("Choose the German translation.")
+            : QStringLiteral("Choose the native translation.");
+        question.answer = nativeToGerman ? germanWord : translation;
+        question.options = answerOptionsForTranslation(word, pool, translationDirection);
         return question;
     }
 
     return {};
 }
 
-QStringList DLQuizService::answerOptionsForTranslation(const DLWord& word, QList<DLWord> pool) const
+QStringList DLQuizService::answerOptionsForTranslation(const DLWord& word,
+                                                       QList<DLWord> pool,
+                                                       const QString& translationDirection) const
 {
     QStringList options;
     QSet<QString> seen;
 
-    const QString correctAnswer = word.nativeTranslation.trimmed();
+    const bool nativeToGerman = translationDirection == QStringLiteral("native_to_german");
+    const QString correctAnswer = nativeToGerman
+        ? word.germanWord.trimmed()
+        : word.nativeTranslation.trimmed();
     if (!correctAnswer.isEmpty()) {
         options.append(correctAnswer);
         seen.insert(correctAnswer.toLower());
@@ -381,7 +518,9 @@ QStringList DLQuizService::answerOptionsForTranslation(const DLWord& word, QList
             break;
         }
 
-        const QString option = poolWord.nativeTranslation.trimmed();
+        const QString option = nativeToGerman
+            ? poolWord.germanWord.trimmed()
+            : poolWord.nativeTranslation.trimmed();
         const QString key = option.toLower();
         if (!option.isEmpty() && !seen.contains(key)) {
             options.append(option);

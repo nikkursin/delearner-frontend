@@ -13,6 +13,7 @@ Page {
 
     property string activeTab: ""
     property bool showHeader: title.length > 0
+    property bool showBottomNavigation: true
     property int pagePadding: 20
     property int pageTopPadding: 18
     property int pageBottomPadding: 6
@@ -100,7 +101,8 @@ Page {
             id: bottomNavigation
 
             Layout.fillWidth: true
-            Layout.preferredHeight: implicitHeight
+            visible: root.showBottomNavigation
+            Layout.preferredHeight: visible ? implicitHeight : 0
             activeTab: root.activeTab
             bottomInset: root.safeAreaBottom
 

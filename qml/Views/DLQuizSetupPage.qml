@@ -10,57 +10,67 @@ DLAppPage {
 
     title: ""
     showHeader: false
+    showBottomNavigation: false
     activeTab: "quiz"
-    pageBackground: "#ffffff"
-    pageBottomPadding: 24
+    pageBackground: "#f7f7f7"
+    pagePadding: 18
+    pageTopPadding: 8
+    pageBottomPadding: 28
 
     property string quizType: ""
-    property string quizTitle: "Quiz"
-    property var groupOptions: [
-        {
-            id: "",
-            name: "All Words",
-            count: 0
-        }
-    ]
+    property var groupOptions: []
     property string selectedGroupId: ""
+    property var selectedGroupIds: []
     property int questionCount: 10
     property int availableCount: 0
     property string errorMessage: ""
-    property string selectedPartOfSpeech: "All"
-    readonly property var partOfSpeechOptions: [
-        "All",
-        "Nomen",
-        "Verb",
-        "Adjektiv",
-        "Adverb",
-        "Phrase",
-        "Andere"
-    ]
+    property string direction: "german_to_native"
+    property var selectedPartsOfSpeech: []
+    property var selectedLearningStates: ["hard", "learning", "mastered"]
 
+    readonly property var partOfSpeechOptions: ["Nomen", "Verb", "Adjektiv", "Adverb", "Phrase", "Andere"]
+    readonly property var learningStateOptions: [
+        {key: "hard", title: "Hard", description: "Need more practice and repetition."},
+        {key: "learning", title: "Learning", description: "You are familiar with these items."},
+        {key: "mastered", title: "Mastered", description: "Fully learned. Ready for review."}
+    ]
     readonly property bool isArticle: quizType === "article"
-    readonly property int minimumQuestionCount: isArticle ? 1 : 2
-    readonly property bool canStartSelectedQuiz: availableCount >= minimumQuestionCount && questionCount > 0 && questionCount <= availableCount
-    readonly property color accent: isArticle ? "#ff9500" : "#007aff"
-    readonly property color accentText: isArticle ? "#c96f00" : "#007aff"
-    readonly property color accentSoft: isArticle ? Qt.rgba(255 / 255, 149 / 255, 0 / 255, 0.12) : Qt.rgba(0 / 255, 122 / 255, 255 / 255, 0.10)
-    readonly property color softPanel: "#f5f5f7"
-    readonly property color rowLine: "#e3e3e8"
-    readonly property color red: "#ff3b30"
-    readonly property color redSoft: Qt.rgba(255 / 255, 59 / 255, 48 / 255, 0.10)
+    readonly property bool hasRequiredFilters: isArticle
+                                               || (selectedPartsOfSpeech.length > 0
+                                                   && selectedLearningStates.length > 0)
+    readonly property bool canStartSelectedQuiz: hasRequiredFilters && availableCount > 0
+                                                   && questionCount > 0 && questionCount <= availableCount
+    readonly property color ink: "#202020"
+    readonly property color secondaryInk: "#777777"
+    readonly property color panel: "#ffffff"
+    readonly property color controlFill: "#dddddd"
+    readonly property color lineColor: "#e2e2e2"
+    readonly property color errorColor: "#b3261e"
 
     Component.onCompleted: reloadSetup()
+
+    function contains(values, value) {
+        return values.indexOf(value) !== -1;
+    }
+
+    function toggled(values, value) {
+        var result = values.slice();
+        var index = result.indexOf(value);
+        if (index === -1) {
+            result.push(value);
+        } else {
+            result.splice(index, 1);
+        }
+        return result;
+    }
 
     function reloadSetup() {
         quizType = appStateManager.selectedQuizType();
         if (quizType.length === 0) {
             quizType = "translation";
         }
-
-        quizTitle = quizType === "article" ? "Article Quiz" : "Translation Quiz";
-        if (isArticle) {
-            selectedPartOfSpeech = "All";
-        }
+        selectedPartsOfSpeech = partOfSpeechOptions.slice();
+        selectedLearningStates = ["hard", "learning", "mastered"];
         loadGroups();
         refreshAvailability();
     }
@@ -68,203 +78,421 @@ DLAppPage {
     function loadGroups() {
         var groups = appStateManager.availableGroups();
         var options = [];
-        var allCount = appStateManager.availableQuizQuestionCount(quizType, "", selectedPartOfSpeech);
-        var previousSelection = selectedGroupId;
-
-        if (allCount > 0) {
+        if (isArticle) {
             options.push({
                 id: "",
                 name: "All Words",
-                count: allCount
+                count: appStateManager.availableQuizQuestionCount("article", "", "All")
             });
         }
-
         for (var i = 0; i < groups.length; ++i) {
-            var groupCount = appStateManager.availableQuizQuestionCount(quizType, groups[i].id, selectedPartOfSpeech);
-            if (groupCount <= 0) {
-                continue;
-            }
-
-            options.push({
-                id: groups[i].id,
-                name: groups[i].name,
-                count: groupCount
-            });
+            var count = isArticle
+                    ? appStateManager.availableQuizQuestionCount("article", groups[i].id, "All")
+                    : appStateManager.availableTranslationQuizQuestionCount(
+                          [groups[i].id], selectedPartsOfSpeech, selectedLearningStates);
+            options.push({id: groups[i].id, name: groups[i].name, count: count});
         }
-
         groupOptions = options;
-        selectedGroupId = options.length > 0 ? options[0].id : "";
-        for (var j = 0; j < options.length; ++j) {
-            if (options[j].id === previousSelection) {
-                selectedGroupId = previousSelection;
-                break;
+
+        if (isArticle && options.length > 0) {
+            var selectionStillExists = false;
+            for (var j = 0; j < options.length; ++j) {
+                if (options[j].id === selectedGroupId) {
+                    selectionStillExists = true;
+                    break;
+                }
+            }
+            if (!selectionStillExists) {
+                selectedGroupId = options[0].id;
             }
         }
     }
 
     function refreshAvailability() {
-        availableCount = appStateManager.availableQuizQuestionCount(quizType, selectedGroupId, selectedPartOfSpeech);
-        questionCount = Math.max(1, Math.min(questionCount, Math.max(1, availableCount)));
+        availableCount = isArticle
+                ? appStateManager.availableQuizQuestionCount("article", selectedGroupId, "All")
+                : appStateManager.availableTranslationQuizQuestionCount(
+                      selectedGroupIds, selectedPartsOfSpeech, selectedLearningStates);
+        questionCount = availableCount > 0 ? Math.max(1, Math.min(questionCount, availableCount)) : 0;
+        validateSetup();
+    }
+
+    function validateSetup() {
         errorMessage = "";
-        appStateManager.canStartQuiz(quizType, selectedGroupId, questionCount, selectedPartOfSpeech);
+        if (isArticle) {
+            appStateManager.canStartQuiz("article", selectedGroupId, questionCount, "All");
+        } else {
+            appStateManager.canStartTranslationQuiz(selectedGroupIds, selectedPartsOfSpeech,
+                                                    selectedLearningStates, questionCount, direction);
+        }
         if (appStateManager.lastError) {
             errorMessage = appStateManager.lastError;
         }
     }
 
     function selectGroup(groupId) {
-        selectedGroupId = groupId;
+        if (isArticle) {
+            selectedGroupId = groupId;
+        } else {
+            selectedGroupIds = toggled(selectedGroupIds, groupId);
+        }
         refreshAvailability();
     }
 
-    function selectQuestionCount(count) {
-        questionCount = Math.max(1, Math.min(Math.round(count), Math.max(1, availableCount)));
-        errorMessage = "";
-        appStateManager.canStartQuiz(quizType, selectedGroupId, questionCount, selectedPartOfSpeech);
-        if (appStateManager.lastError) {
-            errorMessage = appStateManager.lastError;
-        }
-    }
-
     function selectPartOfSpeech(partOfSpeech) {
-        selectedPartOfSpeech = partOfSpeech;
+        selectedPartsOfSpeech = toggled(selectedPartsOfSpeech, partOfSpeech);
         loadGroups();
         refreshAvailability();
     }
 
+    function selectLearningState(learningState) {
+        selectedLearningStates = toggled(selectedLearningStates, learningState);
+        loadGroups();
+        refreshAvailability();
+    }
+
+    function selectQuestionCount(count) {
+        questionCount = availableCount > 0 ? Math.max(1, Math.min(Math.round(count), availableCount)) : 0;
+        validateSetup();
+    }
+
+    function selectDirection(value) {
+        direction = value;
+        validateSetup();
+    }
+
     function startQuiz() {
-        if (!appStateManager.startQuiz(quizType, selectedGroupId, questionCount, selectedPartOfSpeech)) {
+        var started = isArticle
+                ? appStateManager.startQuiz("article", selectedGroupId, questionCount, "All")
+                : appStateManager.startTranslationQuiz(selectedGroupIds, selectedPartsOfSpeech,
+                                                       selectedLearningStates, questionCount, direction);
+        if (!started) {
             errorMessage = appStateManager.lastError || "Unable to start quiz.";
         }
     }
 
     Item {
         Layout.fillWidth: true
-        Layout.preferredHeight: 70
+        Layout.preferredHeight: 54
 
         Button {
-            id: backButton
-
-            anchors {
-                left: parent.left
-                verticalCenter: parent.verticalCenter
-            }
-            width: 44
-            height: 44
-            text: ""
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 42
+            height: 42
             onClicked: appStateManager.goQuizHomePage()
-
-            contentItem: Item {
-                IconImage {
-                    anchors.centerIn: parent
-                    source: Qt.resolvedUrl("../../assets/icons/back_arrow_icon.svg")
-                    width: 18
-                    height: 28
-                    color: root.accent
-                }
+            contentItem: IconImage {
+                source: Qt.resolvedUrl("../../assets/icons/back_arrow_icon.svg")
+                color: root.ink
+                sourceSize.width: 14
+                sourceSize.height: 22
             }
-
-            background: Rectangle {
-                radius: 14
-                color: root.accentSoft
-                border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.24)
-                border.width: 1
-            }
+            background: Item {}
         }
-
-        Column {
-            anchors {
-                left: backButton.right
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-                leftMargin: 12
-            }
-            spacing: 2
-
-            Text {
-                width: parent.width
-                text: "Quiz Setup"
-                color: root.textMain
-                font.pixelSize: 24
-                font.weight: Font.ExtraBold
-                elide: Text.ElideRight
-            }
-
-            Text {
-                width: parent.width
-                text: "Configure the selected quiz before starting."
-                color: root.textMuted
-                font.pixelSize: 13
-                wrapMode: Text.WordWrap
-                maximumLineCount: 1
-                elide: Text.ElideRight
-            }
-        }
-
-        Rectangle {
-            anchors {
-                left: parent.left
-                right: parent.right
-                bottom: parent.bottom
-            }
-            height: 1
-            color: "#ececec"
+        Text {
+            anchors.centerIn: parent
+            text: root.isArticle ? "Article quiz custom" : "Quiz custom"
+            color: root.ink
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
         }
     }
 
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 20
-        spacing: 24
+        Layout.topMargin: 10
+        spacing: 14
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 116
-            radius: 18
-            color: root.accentSoft
+            Layout.preferredHeight: 62
+            radius: 14
+            color: "#d9d9d9"
 
-            ColumnLayout {
+            RowLayout {
                 anchors.fill: parent
-                anchors.margins: 18
-                spacing: 10
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-
-                    Rectangle {
-                        Layout.preferredWidth: 34
-                        Layout.preferredHeight: 34
-                        radius: 10
-                        color: root.accent
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.isArticle ? "der" : "A"
-                            color: "white"
-                            font.pixelSize: root.isArticle ? 12 : 14
-                            font.weight: Font.ExtraBold
-                        }
+                anchors.margins: 10
+                spacing: 8
+                Rectangle {
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: 9
+                    color: "#f4f4f4"
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.isArticle ? "der" : "🌐"
+                        color: root.ink
+                        font.pixelSize: root.isArticle ? 11 : 20
+                        font.weight: Font.Bold
                     }
-
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
                     Text {
                         Layout.fillWidth: true
-                        text: root.quizTitle
-                        color: root.accentText
-                        font.pixelSize: 17
-                        font.weight: Font.ExtraBold
+                        text: root.isArticle ? "Article" : "Translation"
+                        color: root.ink
+                        font.pixelSize: 14
+                        font.weight: Font.Bold
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.isArticle ? "Pick the correct article for each German noun."
+                                             : "Pick the translation in the selected direction."
+                        color: root.secondaryInk
+                        font.pixelSize: 10
                         elide: Text.ElideRight
                     }
                 }
+            }
+        }
 
-                Text {
-                    Layout.fillWidth: true
-                    text: root.isArticle ? "Practice German noun articles: der, die, and das." : "Practice translations between German and your selected native language."
-                    color: "#555555"
-                    font.pixelSize: 14
-                    wrapMode: Text.WordWrap
-                    lineHeight: 1.12
+        SetupSection {
+            visible: !root.isArticle
+            Layout.preferredHeight: visible ? implicitHeight : 0
+            title: "Translation direction *"
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 38
+                radius: 12
+                color: root.controlFill
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 2
+                    spacing: 2
+                    DirectionButton { Layout.fillWidth: true; label: "Deutsch  →  Native"; value: "german_to_native" }
+                    DirectionButton { Layout.fillWidth: true; label: "Native  →  Deutsch"; value: "native_to_german" }
                 }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: root.direction === "german_to_native"
+                      ? "See a German word, choose its native translation."
+                      : "See a native word, choose its German translation."
+                color: "#aaaaaa"
+                font.pixelSize: 9
+                horizontalAlignment: Text.AlignHCenter
+            }
+        }
+
+        SetupSection {
+            visible: !root.isArticle
+            Layout.preferredHeight: visible ? implicitHeight : 0
+            title: "Part of speech"
+            Flickable {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 40
+                contentWidth: partRow.implicitWidth
+                contentHeight: height
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                RowLayout {
+                    id: partRow
+                    height: parent.height
+                    spacing: 6
+                    Repeater {
+                        model: root.partOfSpeechOptions
+                        delegate: FilterChip {
+                            required property string modelData
+                            label: modelData
+                            selected: root.contains(root.selectedPartsOfSpeech, modelData)
+                            onClicked: root.selectPartOfSpeech(modelData)
+                        }
+                    }
+                }
+            }
+        }
+
+        SetupSection {
+            title: "Group"
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: root.groupOptions.length > 0 ? Math.min(root.groupOptions.length, 4) * 48 : 58
+                radius: 12
+                color: root.panel
+                clip: true
+                ListView {
+                    anchors.fill: parent
+                    model: root.groupOptions
+                    interactive: root.groupOptions.length > 4
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
+                    delegate: Button {
+                        id: groupRow
+                        required property int index
+                        required property var modelData
+                        readonly property bool selected: root.isArticle ? root.selectedGroupId === modelData.id
+                                                                         : root.contains(root.selectedGroupIds, modelData.id)
+                        width: ListView.view.width
+                        height: 48
+                        onClicked: root.selectGroup(modelData.id)
+                        contentItem: RowLayout {
+                            spacing: 10
+                            CheckCircle { checked: groupRow.selected }
+                            Text {
+                                Layout.fillWidth: true
+                                text: groupRow.modelData.name
+                                color: root.ink
+                                font.pixelSize: 13
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                text: groupRow.modelData.count + (root.isArticle ? " nouns" : " words")
+                                color: "#999999"
+                                font.pixelSize: 10
+                            }
+                        }
+                        background: Rectangle {
+                            color: groupRow.down ? "#f3f3f3" : "transparent"
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                height: 1
+                                color: root.lineColor
+                                visible: groupRow.index < root.groupOptions.length - 1
+                            }
+                        }
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: root.groupOptions.length === 0
+                        text: "No saved groups yet."
+                        color: root.secondaryInk
+                        font.pixelSize: 12
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: root.isArticle ? "Choose all words or one saved group."
+                                     : "Select specific groups or leave all unselected to include every eligible word."
+                color: "#aaaaaa"
+                font.pixelSize: 9
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        SetupSection {
+            title: "Number of questions"
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 100
+                radius: 12
+                color: root.panel
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { Layout.fillWidth: true; text: "Questions"; color: root.ink; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { text: String(root.questionCount); color: root.ink; font.pixelSize: 18; font.weight: Font.Bold }
+                    }
+                    Slider {
+                        id: questionSlider
+                        Layout.fillWidth: true
+                        from: 1
+                        to: Math.max(1, root.availableCount)
+                        value: Math.max(1, root.questionCount)
+                        stepSize: 1
+                        snapMode: Slider.SnapAlways
+                        enabled: root.availableCount > 0
+                        onMoved: root.selectQuestionCount(value)
+                        background: Rectangle {
+                            x: questionSlider.leftPadding
+                            y: questionSlider.topPadding + questionSlider.availableHeight / 2 - height / 2
+                            width: questionSlider.availableWidth
+                            height: 3
+                            radius: 2
+                            color: "#d3d3d3"
+                            Rectangle { width: parent.width * questionSlider.visualPosition; height: parent.height; radius: 2; color: root.ink }
+                        }
+                        handle: Rectangle {
+                            x: questionSlider.leftPadding + questionSlider.visualPosition * (questionSlider.availableWidth - width)
+                            y: questionSlider.topPadding + questionSlider.availableHeight / 2 - height / 2
+                            width: 13
+                            height: 13
+                            radius: 7
+                            color: root.ink
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { Layout.fillWidth: true; text: root.availableCount > 0 ? "1" : "0"; color: "#999999"; font.pixelSize: 9 }
+                        Text { text: String(root.availableCount); color: "#999999"; font.pixelSize: 9 }
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: root.availableCount + " distinct words available · " + root.questionCount + " selected"
+                color: "#aaaaaa"
+                font.pixelSize: 9
+                horizontalAlignment: Text.AlignHCenter
+            }
+        }
+
+        SetupSection {
+            visible: !root.isArticle
+            Layout.preferredHeight: visible ? implicitHeight : 0
+            title: "Select content"
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: root.learningStateOptions.length * 48
+                radius: 12
+                color: root.panel
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
+                    Repeater {
+                        model: root.learningStateOptions
+                        delegate: Button {
+                            id: stateRow
+                            required property int index
+                            required property var modelData
+                            readonly property bool selected: root.contains(root.selectedLearningStates, modelData.key)
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            onClicked: root.selectLearningState(modelData.key)
+                            contentItem: RowLayout {
+                                spacing: 8
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    Text { text: stateRow.modelData.title; color: root.ink; font.pixelSize: 12 }
+                                    Text { text: stateRow.modelData.description; color: "#aaaaaa"; font.pixelSize: 9 }
+                                }
+                                CheckCircle { checked: stateRow.selected }
+                            }
+                            background: Rectangle {
+                                color: stateRow.down ? "#f3f3f3" : "transparent"
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    height: 1
+                                    color: root.lineColor
+                                    visible: stateRow.index < root.learningStateOptions.length - 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "Mix the learning states you want to practise."
+                color: "#aaaaaa"
+                font.pixelSize: 9
+                horizontalAlignment: Text.AlignHCenter
             }
         }
 
@@ -272,360 +500,98 @@ DLAppPage {
             visible: root.errorMessage.length > 0
             Layout.fillWidth: true
             text: root.errorMessage
-            color: root.red
-            wrapMode: Text.WordWrap
-            font.pixelSize: 14
-            font.weight: Font.DemiBold
-
-            Rectangle {
-                anchors {
-                    fill: parent
-                    margins: -10
-                }
-                z: -1
-                radius: 14
-                color: root.redSoft
-            }
-        }
-
-        SetupSection {
-            visible: !root.isArticle
-            Layout.preferredHeight: visible ? implicitHeight : 0
-            title: "Part of Speech"
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 54
-                radius: 16
-                color: root.softPanel
-                clip: true
-
-                Flickable {
-                    anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
-                    contentWidth: partOfSpeechRow.implicitWidth
-                    contentHeight: height
-                    boundsBehavior: Flickable.StopAtBounds
-                    flickableDirection: Flickable.HorizontalFlick
-
-                    RowLayout {
-                        id: partOfSpeechRow
-
-                        height: parent.height
-                        spacing: 6
-
-                        Repeater {
-                            model: root.partOfSpeechOptions
-
-                            delegate: Button {
-                                id: partOfSpeechButton
-
-                                required property string modelData
-                                readonly property bool selected: root.selectedPartOfSpeech === partOfSpeechButton.modelData
-
-                                Layout.preferredWidth: Math.max(72, partOfSpeechLabel.implicitWidth + 28)
-                                Layout.preferredHeight: 38
-                                Layout.alignment: Qt.AlignVCenter
-                                text: partOfSpeechButton.modelData
-                                onClicked: root.selectPartOfSpeech(partOfSpeechButton.modelData)
-
-                                contentItem: Text {
-                                    id: partOfSpeechLabel
-
-                                    text: partOfSpeechButton.text
-                                    color: partOfSpeechButton.selected ? "white" : "#555555"
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-                                }
-
-                                background: Rectangle {
-                                    radius: 12
-                                    color: partOfSpeechButton.selected ? root.accent : "transparent"
-                                    border.color: partOfSpeechButton.selected ? root.accent : root.rowLine
-                                    border.width: 1
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        SetupSection {
-            title: "Word Groups"
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.groupOptions.length > 0 ? Math.min(root.groupOptions.length, 3) * 54 : 74
-                radius: 16
-                color: root.softPanel
-                clip: true
-
-                ListView {
-                    id: groupList
-
-                    anchors.fill: parent
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    interactive: root.groupOptions.length > 3
-                    model: root.groupOptions
-
-                    ScrollBar.vertical: ScrollBar {
-                        policy: root.groupOptions.length > 3 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                    }
-
-                    delegate: Button {
-                        id: groupRow
-
-                        required property int index
-                        required property var modelData
-                        readonly property bool selected: root.selectedGroupId === groupRow.modelData.id
-
-                        width: ListView.view.width
-                        height: 54
-                        text: ""
-                        onClicked: root.selectGroup(groupRow.modelData.id)
-
-                        contentItem: Item {
-                            anchors.fill: parent
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 16
-                                anchors.rightMargin: 16
-                                spacing: 10
-
-                                Rectangle {
-                                    Layout.preferredWidth: 22
-                                    Layout.preferredHeight: 22
-                                    radius: 11
-                                    color: groupRow.selected ? root.accent : "transparent"
-                                    border.color: groupRow.selected ? root.accent : "#c7c7cc"
-                                    border.width: 2
-                                    Layout.alignment: Qt.AlignVCenter
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        visible: groupRow.selected
-                                        text: "✓"
-                                        color: "white"
-                                        font.pixelSize: 13
-                                        font.weight: Font.Bold
-                                    }
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: groupRow.modelData.name
-                                    color: root.textMain
-                                    font.pixelSize: 15
-                                    elide: Text.ElideRight
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-
-                                Text {
-                                    Layout.preferredWidth: 88
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: groupRow.modelData.count + (root.isArticle ? " nouns" : " words")
-                                    color: "#8a8a8e"
-                                    font.pixelSize: 13
-                                    horizontalAlignment: Text.AlignRight
-                                    verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
-                                }
-                            }
-                        }
-
-                        background: Rectangle {
-                            color: groupRow.down ? Qt.rgba(0, 0, 0, 0.04) : "transparent"
-
-                            Rectangle {
-                                anchors {
-                                    left: parent.left
-                                    right: parent.right
-                                    bottom: parent.bottom
-                                    leftMargin: 16
-                                }
-                                height: 1
-                                color: root.rowLine
-                                visible: groupRow.index < root.groupOptions.length - 1
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    width: parent.width - 32
-                    visible: root.groupOptions.length === 0
-                    text: root.isArticle ? "No groups contain nouns with der, die, or das." : "No words are available for this part of speech."
-                    color: "#8a8a8e"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    wrapMode: Text.WordWrap
-                    font.pixelSize: 14
-                    lineHeight: 1.12
-                }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: root.isArticle ? "For Article Quiz, this list counts only nouns with der, die, or das." : "Choose all words or narrow the session to one saved group."
-                color: "#8a8a8e"
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                font.pixelSize: 13
-                lineHeight: 1.12
-            }
-        }
-
-        SetupSection {
-            title: "Number of Questions"
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 118
-                radius: 16
-                color: root.softPanel
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 16
-                    spacing: 10
-
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Questions"
-                            color: "#333333"
-                            font.pixelSize: 15
-                            font.weight: Font.DemiBold
-                        }
-
-                        Text {
-                            text: String(root.questionCount)
-                            color: root.accent
-                            font.pixelSize: 22
-                            font.weight: Font.ExtraBold
-                        }
-                    }
-
-                    Slider {
-                        id: questionSlider
-
-                        Layout.fillWidth: true
-                        from: 1
-                        to: Math.max(1, root.availableCount)
-                        stepSize: 1
-                        snapMode: Slider.SnapAlways
-                        value: root.questionCount
-                        onMoved: root.selectQuestionCount(value)
-
-                        background: Rectangle {
-                            x: questionSlider.leftPadding
-                            y: questionSlider.topPadding + questionSlider.availableHeight / 2 - height / 2
-                            width: questionSlider.availableWidth
-                            height: 6
-                            radius: 3
-                            color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.18)
-
-                            Rectangle {
-                                width: parent.width * Math.max(0, Math.min(1, questionSlider.visualPosition))
-                                height: parent.height
-                                radius: 3
-                                color: root.accent
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: "1"
-                            color: "#8a8a8e"
-                            font.pixelSize: 12
-                        }
-
-                        Text {
-                            text: String(Math.max(1, root.availableCount))
-                            color: "#8a8a8e"
-                            font.pixelSize: 12
-                        }
-                    }
-                }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: "The final number is limited by available words in the selected group."
-                color: "#8a8a8e"
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                font.pixelSize: 13
-            }
-        }
-
-        Text {
-            Layout.fillWidth: true
-            text: root.availableCount + (root.isArticle ? " nouns available · " : " words available · ") + root.questionCount + " questions selected"
-            color: "#555555"
+            color: root.errorColor
+            font.pixelSize: 11
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            font.pixelSize: 15
-            lineHeight: 1.15
         }
 
         Button {
-            id: startButton
-
+            id: beginButton
+            objectName: "translationQuizBeginButton"
             Layout.fillWidth: true
-            Layout.preferredHeight: 56
-            text: "Start " + root.quizTitle
+            Layout.preferredHeight: 50
             enabled: root.canStartSelectedQuiz
-            font.pixelSize: 17
-            font.weight: Font.ExtraBold
+            text: "Begin"
             onClicked: root.startQuiz()
-
             contentItem: Text {
-                text: startButton.text
+                text: beginButton.text
                 color: "white"
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                font: startButton.font
-                elide: Text.ElideRight
             }
-
             background: Rectangle {
-                radius: 16
-                color: startButton.enabled ? root.accent : "#c7c7cc"
+                radius: 18
+                color: beginButton.enabled ? "#8d8d8d" : "#c9c9c9"
+                Behavior on color { ColorAnimation { duration: 120 } }
             }
         }
     }
 
     component SetupSection: ColumnLayout {
         id: section
-
         property string title: ""
-
         Layout.fillWidth: true
-        spacing: 10
+        spacing: 6
+        Text { Layout.fillWidth: true; text: section.title; color: "#8f8f8f"; font.pixelSize: 10 }
+    }
 
+    component DirectionButton: Button {
+        id: directionButton
+        required property string label
+        required property string value
+        readonly property bool selected: root.direction === value
+        Layout.fillHeight: true
+        onClicked: root.selectDirection(value)
+        contentItem: Text {
+            text: directionButton.label
+            color: root.ink
+            font.pixelSize: 9
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: 10
+            color: directionButton.selected ? "#ffffff" : "transparent"
+            Behavior on color { ColorAnimation { duration: 120 } }
+        }
+    }
+
+    component FilterChip: Button {
+        id: chip
+        required property string label
+        required property bool selected
+        Layout.preferredWidth: Math.max(72, chipLabel.implicitWidth + 30)
+        Layout.preferredHeight: 36
+        contentItem: RowLayout {
+            spacing: 5
+            Text { id: chipLabel; text: chip.label; color: root.ink; font.pixelSize: 10 }
+            Text { visible: chip.selected; text: "✓"; color: "#777777"; font.pixelSize: 11; font.weight: Font.Bold }
+        }
+        background: Rectangle {
+            radius: 18
+            color: chip.selected ? "#d7d7d7" : "#eeeeee"
+            border.color: chip.selected ? "transparent" : "#dfdfdf"
+            border.width: 1
+            Behavior on color { ColorAnimation { duration: 120 } }
+        }
+    }
+
+    component CheckCircle: Rectangle {
+        required property bool checked
+        Layout.preferredWidth: 20
+        Layout.preferredHeight: 20
+        radius: 10
+        color: checked ? "#d0d0d0" : "#d8d8d8"
         Text {
-            Layout.fillWidth: true
-            text: section.title.toUpperCase()
-            color: "#666666"
+            anchors.centerIn: parent
+            visible: parent.checked
+            text: "✓"
+            color: "#888888"
             font.pixelSize: 12
-            font.weight: Font.ExtraBold
-            font.letterSpacing: 0.5
-            elide: Text.ElideRight
+            font.weight: Font.Bold
         }
     }
 }

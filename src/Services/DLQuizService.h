@@ -20,8 +20,21 @@ public:
     QVariantList availableQuizModes();
     QVariantMap quizHomeData();
     int availableQuizQuestionCount(const QString& type, const QString& groupSyncId = QString(), const QString& partOfSpeech = QString());
+    int availableTranslationQuizQuestionCount(const QStringList& groupSyncIds,
+                                              const QStringList& partsOfSpeech,
+                                              const QStringList& learningStates);
     bool canStartQuiz(const QString& type, const QString& groupSyncId = QString(), int questionCount = 10, const QString& partOfSpeech = QString());
+    bool canStartTranslationQuiz(const QStringList& groupSyncIds,
+                                 const QStringList& partsOfSpeech,
+                                 const QStringList& learningStates,
+                                 int questionCount,
+                                 const QString& direction);
     bool startQuiz(const QString& type, const QString& groupSyncId = QString(), int questionCount = 10, const QString& partOfSpeech = QString());
+    bool startTranslationQuiz(const QStringList& groupSyncIds,
+                              const QStringList& partsOfSpeech,
+                              const QStringList& learningStates,
+                              int questionCount,
+                              const QString& direction);
     bool startDefaultQuiz(const QString& type);
     bool clearReviewStats(const QString& wordSyncId);
     void resetQuiz();
@@ -45,9 +58,22 @@ private:
     QString quizTypeToString(QuizType type) const;
     QString quizTypeTitle(QuizType type) const;
     int availableQuestionCount(QuizType type, const QString& groupSyncId, const QString& partOfSpeech = QString()) const;
-    QList<DLQuizQuestion> buildQuestions(QuizType type, const QList<DLWord>& questionWords, const QList<DLWord>& pool, int limit) const;
-    DLQuizQuestion buildQuestion(QuizType type, const DLWord& word, const QList<DLWord>& pool) const;
-    QStringList answerOptionsForTranslation(const DLWord& word, QList<DLWord> pool) const;
+    QList<DLWord> eligibleTranslationWords(const QStringList& groupSyncIds,
+                                           const QStringList& partsOfSpeech,
+                                           const QStringList& learningStates) const;
+    QString learningStateForWord(const DLWord& word) const;
+    QList<DLQuizQuestion> buildQuestions(QuizType type,
+                                         const QList<DLWord>& questionWords,
+                                         const QList<DLWord>& pool,
+                                         int limit,
+                                         const QString& translationDirection = QStringLiteral("german_to_native")) const;
+    DLQuizQuestion buildQuestion(QuizType type,
+                                 const DLWord& word,
+                                 const QList<DLWord>& pool,
+                                 const QString& translationDirection) const;
+    QStringList answerOptionsForTranslation(const DLWord& word,
+                                            QList<DLWord> pool,
+                                            const QString& translationDirection) const;
 
     DLDatabaseManager& m_database;
     DLQuizSession m_session;

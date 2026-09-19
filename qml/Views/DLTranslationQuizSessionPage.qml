@@ -104,7 +104,7 @@ DLAppPage {
 
     QuizHeader {
         titleText: "Translation Quiz"
-        subtitleText: "Select the native-language translation"
+        subtitleText: root.question.instruction || "Select the translation"
     }
 
     ColumnLayout {
@@ -119,7 +119,7 @@ DLAppPage {
 
         QuestionCard {
             Layout.topMargin: 20
-            promptText: "Select the native-language translation"
+            promptText: root.question.instruction || "Select the translation"
             wordText: root.question.prompt || ""
             cardColor: root.accentSoft
         }

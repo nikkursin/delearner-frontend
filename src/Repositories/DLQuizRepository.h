@@ -3,6 +3,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 #include "../Models/DLWord.h"
@@ -16,6 +17,8 @@ public:
 
     QList<DLWord> fetchRandomWords(int limit, const QString& groupSyncId = QString());
     QList<DLWord> fetchTranslationQuizWords(int limit, const QString& groupSyncId = QString(), const QString& partOfSpeech = QString());
+    QList<DLWord> fetchTranslationQuizWords(const QStringList& groupSyncIds,
+                                            const QStringList& partsOfSpeech);
     QList<DLWord> fetchNouns(const QString& groupSyncId = QString());
     int getNounCount(const QString& groupSyncId = QString());
     int getTranslationQuizWordCount(const QString& groupSyncId = QString(), const QString& partOfSpeech = QString());
