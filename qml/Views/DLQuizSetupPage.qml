@@ -19,7 +19,6 @@ DLAppPage {
 
     property string quizType: ""
     property var groupOptions: []
-    property string selectedGroupId: ""
     property var selectedGroupIds: []
     property int questionCount: 10
     property int availableCount: 0
@@ -35,9 +34,8 @@ DLAppPage {
         {key: "mastered", title: "Mastered", description: "Fully learned. Ready for review."}
     ]
     readonly property bool isArticle: quizType === "article"
-    readonly property bool hasRequiredFilters: isArticle
-                                               || (selectedPartsOfSpeech.length > 0
-                                                   && selectedLearningStates.length > 0)
+    readonly property bool hasRequiredFilters: selectedLearningStates.length > 0
+                                               && (isArticle || selectedPartsOfSpeech.length > 0)
     readonly property bool canStartSelectedQuiz: hasRequiredFilters && availableCount > 0
                                                    && questionCount > 0 && questionCount <= availableCount
     readonly property color ink: "#202020"
@@ -71,6 +69,7 @@ DLAppPage {
         }
         selectedPartsOfSpeech = partOfSpeechOptions.slice();
         selectedLearningStates = ["hard", "learning", "mastered"];
+        selectedGroupIds = [];
         loadGroups();
         refreshAvailability();
     }
@@ -78,39 +77,21 @@ DLAppPage {
     function loadGroups() {
         var groups = appStateManager.availableGroups();
         var options = [];
-        if (isArticle) {
-            options.push({
-                id: "",
-                name: "All Words",
-                count: appStateManager.availableQuizQuestionCount("article", "", "All")
-            });
-        }
         for (var i = 0; i < groups.length; ++i) {
             var count = isArticle
-                    ? appStateManager.availableQuizQuestionCount("article", groups[i].id, "All")
+                    ? appStateManager.availableArticleQuizQuestionCount(
+                          [groups[i].id], selectedLearningStates)
                     : appStateManager.availableTranslationQuizQuestionCount(
                           [groups[i].id], selectedPartsOfSpeech, selectedLearningStates);
             options.push({id: groups[i].id, name: groups[i].name, count: count});
         }
         groupOptions = options;
-
-        if (isArticle && options.length > 0) {
-            var selectionStillExists = false;
-            for (var j = 0; j < options.length; ++j) {
-                if (options[j].id === selectedGroupId) {
-                    selectionStillExists = true;
-                    break;
-                }
-            }
-            if (!selectionStillExists) {
-                selectedGroupId = options[0].id;
-            }
-        }
     }
 
     function refreshAvailability() {
         availableCount = isArticle
-                ? appStateManager.availableQuizQuestionCount("article", selectedGroupId, "All")
+                ? appStateManager.availableArticleQuizQuestionCount(
+                      selectedGroupIds, selectedLearningStates)
                 : appStateManager.availableTranslationQuizQuestionCount(
                       selectedGroupIds, selectedPartsOfSpeech, selectedLearningStates);
         questionCount = availableCount > 0 ? Math.max(1, Math.min(questionCount, availableCount)) : 0;
@@ -120,7 +101,8 @@ DLAppPage {
     function validateSetup() {
         errorMessage = "";
         if (isArticle) {
-            appStateManager.canStartQuiz("article", selectedGroupId, questionCount, "All");
+            appStateManager.canStartArticleQuiz(
+                        selectedGroupIds, selectedLearningStates, questionCount);
         } else {
             appStateManager.canStartTranslationQuiz(selectedGroupIds, selectedPartsOfSpeech,
                                                     selectedLearningStates, questionCount, direction);
@@ -131,11 +113,7 @@ DLAppPage {
     }
 
     function selectGroup(groupId) {
-        if (isArticle) {
-            selectedGroupId = groupId;
-        } else {
-            selectedGroupIds = toggled(selectedGroupIds, groupId);
-        }
+        selectedGroupIds = toggled(selectedGroupIds, groupId);
         refreshAvailability();
     }
 
@@ -163,7 +141,8 @@ DLAppPage {
 
     function startQuiz() {
         var started = isArticle
-                ? appStateManager.startQuiz("article", selectedGroupId, questionCount, "All")
+                ? appStateManager.startArticleQuiz(
+                      selectedGroupIds, selectedLearningStates, questionCount)
                 : appStateManager.startTranslationQuiz(selectedGroupIds, selectedPartsOfSpeech,
                                                        selectedLearningStates, questionCount, direction);
         if (!started) {
@@ -238,7 +217,7 @@ DLAppPage {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: root.isArticle ? "Pick the correct article for each German noun."
+                        text: root.isArticle ? "Choose der, die, das, or Plural for saved German nouns."
                                              : "Pick the translation in the selected direction."
                         color: root.secondaryInk
                         font.pixelSize: 10
@@ -323,8 +302,7 @@ DLAppPage {
                         id: groupRow
                         required property int index
                         required property var modelData
-                        readonly property bool selected: root.isArticle ? root.selectedGroupId === modelData.id
-                                                                         : root.contains(root.selectedGroupIds, modelData.id)
+                        readonly property bool selected: root.contains(root.selectedGroupIds, modelData.id)
                         width: ListView.view.width
                         height: 48
                         onClicked: root.selectGroup(modelData.id)
@@ -369,8 +347,9 @@ DLAppPage {
             }
             Text {
                 Layout.fillWidth: true
-                text: root.isArticle ? "Choose all words or one saved group."
-                                     : "Select specific groups or leave all unselected to include every eligible word."
+                text: root.isArticle
+                      ? "Select specific groups or leave all unselected to include every eligible noun."
+                      : "Select specific groups or leave all unselected to include every eligible word."
                 color: "#aaaaaa"
                 font.pixelSize: 9
                 horizontalAlignment: Text.AlignHCenter
@@ -431,7 +410,8 @@ DLAppPage {
             }
             Text {
                 Layout.fillWidth: true
-                text: root.availableCount + " distinct words available · " + root.questionCount + " selected"
+                text: root.availableCount + (root.isArticle ? " distinct nouns available · " : " distinct words available · ")
+                      + root.questionCount + " selected"
                 color: "#aaaaaa"
                 font.pixelSize: 9
                 horizontalAlignment: Text.AlignHCenter
@@ -439,8 +419,6 @@ DLAppPage {
         }
 
         SetupSection {
-            visible: !root.isArticle
-            Layout.preferredHeight: visible ? implicitHeight : 0
             title: "Select content"
             Rectangle {
                 Layout.fillWidth: true
@@ -496,6 +474,36 @@ DLAppPage {
             }
         }
 
+        SetupSection {
+            visible: root.isArticle
+            Layout.preferredHeight: visible ? implicitHeight : 0
+            title: "Repeat correct answers"
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 62
+                radius: 12
+                color: root.panel
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text { text: "Repeat Correct Answers"; color: root.ink; font.pixelSize: 12 }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Not used by the current choice-based Article Quiz."
+                            color: "#aaaaaa"
+                            font.pixelSize: 9
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                    Switch { checked: false; enabled: false }
+                }
+            }
+        }
+
         Text {
             visible: root.errorMessage.length > 0
             Layout.fillWidth: true
@@ -526,6 +534,28 @@ DLAppPage {
                 radius: 18
                 color: beginButton.enabled ? "#8d8d8d" : "#c9c9c9"
                 Behavior on color { ColorAnimation { duration: 120 } }
+            }
+        }
+
+        Button {
+            id: savePresetButton
+            visible: root.isArticle
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? 42 : 0
+            enabled: false
+            text: "Save as preset"
+            contentItem: Text {
+                text: savePresetButton.text
+                color: "#999999"
+                font.pixelSize: 13
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+            background: Rectangle {
+                radius: 18
+                color: "transparent"
+                border.color: "#999999"
+                border.width: 1
             }
         }
     }

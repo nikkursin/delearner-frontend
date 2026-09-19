@@ -771,6 +771,14 @@ int DLAppStateManager::availableTranslationQuizQuestionCount(const QStringList& 
     return count;
 }
 
+int DLAppStateManager::availableArticleQuizQuestionCount(const QStringList& groupSyncIds,
+                                                         const QStringList& learningStates)
+{
+    const int count = m_quizService->availableArticleQuizQuestionCount(groupSyncIds, learningStates);
+    setLastError(m_quizService->lastError());
+    return count;
+}
+
 QString DLAppStateManager::selectedQuizType() const
 {
     return m_quizService->selectedQuizType();
@@ -812,6 +820,18 @@ bool DLAppStateManager::canStartTranslationQuiz(const QStringList& groupSyncIds,
     return success;
 }
 
+bool DLAppStateManager::canStartArticleQuiz(const QStringList& groupSyncIds,
+                                            const QStringList& learningStates,
+                                            int questionCount)
+{
+    const bool success = m_quizService->canStartArticleQuiz(
+        groupSyncIds,
+        learningStates,
+        questionCount);
+    setLastError(m_quizService->lastError());
+    return success;
+}
+
 bool DLAppStateManager::startTranslationQuiz(const QStringList& groupSyncIds,
                                              const QStringList& partsOfSpeech,
                                              const QStringList& learningStates,
@@ -828,6 +848,22 @@ bool DLAppStateManager::startTranslationQuiz(const QStringList& groupSyncIds,
     if (success) {
         emit quizStateChanged();
         navigateTo(TranslationQuizSessionPage);
+    }
+    return success;
+}
+
+bool DLAppStateManager::startArticleQuiz(const QStringList& groupSyncIds,
+                                         const QStringList& learningStates,
+                                         int questionCount)
+{
+    const bool success = m_quizService->startArticleQuiz(
+        groupSyncIds,
+        learningStates,
+        questionCount);
+    setLastError(m_quizService->lastError());
+    if (success) {
+        emit quizStateChanged();
+        navigateTo(ArticleQuizSessionPage);
     }
     return success;
 }

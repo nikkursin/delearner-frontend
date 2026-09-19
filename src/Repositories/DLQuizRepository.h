@@ -20,6 +20,7 @@ public:
     QList<DLWord> fetchTranslationQuizWords(const QStringList& groupSyncIds,
                                             const QStringList& partsOfSpeech);
     QList<DLWord> fetchNouns(const QString& groupSyncId = QString());
+    QList<DLWord> fetchArticleQuizWords(const QStringList& groupSyncIds);
     int getNounCount(const QString& groupSyncId = QString());
     int getTranslationQuizWordCount(const QString& groupSyncId = QString(), const QString& partOfSpeech = QString());
 

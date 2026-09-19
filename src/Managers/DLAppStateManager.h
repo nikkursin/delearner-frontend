@@ -121,6 +121,8 @@ public:
     Q_INVOKABLE int availableTranslationQuizQuestionCount(const QStringList& groupSyncIds,
                                                           const QStringList& partsOfSpeech,
                                                           const QStringList& learningStates);
+    Q_INVOKABLE int availableArticleQuizQuestionCount(const QStringList& groupSyncIds,
+                                                      const QStringList& learningStates);
     Q_INVOKABLE QString selectedQuizType() const;
     Q_INVOKABLE bool canStartQuiz(const QString& type,
                                   const QString& groupSyncId = QString(),
@@ -135,11 +137,17 @@ public:
                                              const QStringList& learningStates,
                                              int questionCount,
                                              const QString& direction);
+    Q_INVOKABLE bool canStartArticleQuiz(const QStringList& groupSyncIds,
+                                         const QStringList& learningStates,
+                                         int questionCount);
     Q_INVOKABLE bool startTranslationQuiz(const QStringList& groupSyncIds,
                                           const QStringList& partsOfSpeech,
                                           const QStringList& learningStates,
                                           int questionCount,
                                           const QString& direction);
+    Q_INVOKABLE bool startArticleQuiz(const QStringList& groupSyncIds,
+                                      const QStringList& learningStates,
+                                      int questionCount);
     Q_INVOKABLE bool startDefaultQuiz(const QString& type);
     Q_INVOKABLE bool clearQuizScore(const QString& wordSyncId);
     Q_INVOKABLE QVariantMap currentQuizQuestion() const;

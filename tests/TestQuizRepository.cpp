@@ -29,6 +29,7 @@ private slots:
     void groupFilteringWorksForQuizQueries();
     void partOfSpeechFilteringWorks();
     void customTranslationFiltersUseGroupUnionAndDeduplicateWords();
+    void customArticleFiltersUseGroupUnionAndSupportPluralOnlyNouns();
 
 private:
     QString m_dbPath;
@@ -196,6 +197,52 @@ void TestQuizRepository::customTranslationFiltersUseGroupUnionAndDeduplicateWord
         QCOMPARE(candidate.partOfSpeech, QStringLiteral("Verb"));
     }
     QCOMPARE(wordIds.size(), 2);
+}
+
+void TestQuizRepository::customArticleFiltersUseGroupUnionAndSupportPluralOnlyNouns()
+{
+    DLGroupRepository groups(DLDatabaseManager::instance());
+    DLWordGroup basics;
+    basics.name = QStringLiteral("Basics");
+    DLWordGroup travel;
+    travel.name = QStringLiteral("Travel");
+    const QString basicsId = groups.insertGroup(basics);
+    const QString travelId = groups.insertGroup(travel);
+
+    DLWordRepository words(DLDatabaseManager::instance());
+    DLWord sharedPlural = word(
+        QStringLiteral("Eltern"),
+        QStringLiteral("parents"),
+        QStringLiteral("noun"),
+        QStringLiteral("plural_only"));
+    sharedPlural.groupSyncIds = { basicsId, travelId };
+    const QString pluralId = words.insertWord(sharedPlural);
+    QVERIFY(!pluralId.isEmpty());
+    QVERIFY(!words.insertWord(word(
+                 QStringLiteral("Tuer"),
+                 QStringLiteral("door"),
+                 QStringLiteral("Nomen"),
+                 QStringLiteral("die"),
+                 travelId)).isEmpty());
+    QVERIFY(!words.insertWord(word(
+                 QStringLiteral("gehen"),
+                 QStringLiteral("go"),
+                 QStringLiteral("Verb"),
+                 QStringLiteral("der"),
+                 basicsId)).isEmpty());
+
+    DLQuizRepository repository(DLDatabaseManager::instance());
+    const QList<DLWord> filtered = repository.fetchArticleQuizWords({ basicsId, travelId });
+    QCOMPARE(filtered.size(), 2);
+
+    QSet<QString> wordIds;
+    for (const DLWord& candidate : filtered) {
+        wordIds.insert(candidate.syncId);
+    }
+    QCOMPARE(wordIds.size(), 2);
+    QVERIFY(wordIds.contains(pluralId));
+    QCOMPARE(repository.fetchArticleQuizWords({ basicsId }).size(), 1);
+    QCOMPARE(repository.getNounCount(), 2);
 }
 
 QTEST_MAIN(TestQuizRepository)

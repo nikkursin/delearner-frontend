@@ -23,18 +23,26 @@ public:
     int availableTranslationQuizQuestionCount(const QStringList& groupSyncIds,
                                               const QStringList& partsOfSpeech,
                                               const QStringList& learningStates);
+    int availableArticleQuizQuestionCount(const QStringList& groupSyncIds,
+                                          const QStringList& learningStates);
     bool canStartQuiz(const QString& type, const QString& groupSyncId = QString(), int questionCount = 10, const QString& partOfSpeech = QString());
     bool canStartTranslationQuiz(const QStringList& groupSyncIds,
                                  const QStringList& partsOfSpeech,
                                  const QStringList& learningStates,
                                  int questionCount,
                                  const QString& direction);
+    bool canStartArticleQuiz(const QStringList& groupSyncIds,
+                             const QStringList& learningStates,
+                             int questionCount);
     bool startQuiz(const QString& type, const QString& groupSyncId = QString(), int questionCount = 10, const QString& partOfSpeech = QString());
     bool startTranslationQuiz(const QStringList& groupSyncIds,
                               const QStringList& partsOfSpeech,
                               const QStringList& learningStates,
                               int questionCount,
                               const QString& direction);
+    bool startArticleQuiz(const QStringList& groupSyncIds,
+                          const QStringList& learningStates,
+                          int questionCount);
     bool startDefaultQuiz(const QString& type);
     bool clearReviewStats(const QString& wordSyncId);
     void resetQuiz();
@@ -61,6 +69,8 @@ private:
     QList<DLWord> eligibleTranslationWords(const QStringList& groupSyncIds,
                                            const QStringList& partsOfSpeech,
                                            const QStringList& learningStates) const;
+    QList<DLWord> eligibleArticleWords(const QStringList& groupSyncIds,
+                                      const QStringList& learningStates) const;
     QString learningStateForWord(const DLWord& word) const;
     QList<DLQuizQuestion> buildQuestions(QuizType type,
                                          const QList<DLWord>& questionWords,

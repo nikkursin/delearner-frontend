@@ -94,21 +94,38 @@ QList<DLWord> DLQuizRepository::fetchTranslationQuizWords(const QStringList& gro
 
 QList<DLWord> DLQuizRepository::fetchNouns(const QString& groupSyncId)
 {
+    const QString trimmedGroupId = groupSyncId.trimmed();
+    return fetchArticleQuizWords(trimmedGroupId.isEmpty()
+                                     ? QStringList()
+                                     : QStringList { trimmedGroupId });
+}
+
+QList<DLWord> DLQuizRepository::fetchArticleQuizWords(const QStringList& groupSyncIds)
+{
     QString sql = QStringLiteral(R"(
         SELECT %1
         FROM %2
         WHERE w.deleted_at IS NULL
-          AND LOWER(TRIM(COALESCE(w.article, ''))) IN ('der', 'die', 'das')
-          AND (
-              LOWER(TRIM(COALESCE(w.part_of_speech, ''))) IN ('nomen', 'substantiv', 'noun')
-              OR LOWER(TRIM(COALESCE(w.article, ''))) IN ('der', 'die', 'das')
-          )
+          AND LOWER(TRIM(COALESCE(w.part_of_speech, ''))) IN ('nomen', 'substantiv', 'noun')
+          AND LOWER(TRIM(COALESCE(w.article, ''))) IN ('der', 'die', 'das', 'plural', 'plural_only')
     )").arg(DLWordRepository::wordSelectColumns(), DLWordRepository::wordFromClause());
-
     QVariantMap args;
-    if (!groupSyncId.trimmed().isEmpty()) {
-        sql += QStringLiteral(" AND w.group_sync_id = :group_sync_id");
-        args.insert(QStringLiteral(":group_sync_id"), groupSyncId.trimmed());
+
+    QStringList groupPlaceholders;
+    for (int i = 0; i < groupSyncIds.size(); ++i) {
+        const QString placeholder = QStringLiteral(":group_sync_id_%1").arg(i);
+        groupPlaceholders.append(placeholder);
+        args.insert(placeholder, groupSyncIds.at(i).trimmed());
+    }
+    if (!groupPlaceholders.isEmpty()) {
+        sql += QStringLiteral(R"(
+            AND EXISTS (
+                SELECT 1
+                FROM word_group_memberships membership
+                WHERE membership.word_id = w.id
+                  AND membership.group_sync_id IN (%1)
+            )
+        )").arg(groupPlaceholders.join(QStringLiteral(", ")));
     }
 
     sql += QStringLiteral(" ORDER BY w.created_at DESC;");
@@ -117,24 +134,7 @@ QList<DLWord> DLQuizRepository::fetchNouns(const QString& groupSyncId)
 
 int DLQuizRepository::getNounCount(const QString& groupSyncId)
 {
-    QString sql = QStringLiteral(R"(
-        SELECT COUNT(*)
-        FROM words
-        WHERE deleted_at IS NULL
-          AND LOWER(TRIM(COALESCE(article, ''))) IN ('der', 'die', 'das')
-          AND (
-              LOWER(TRIM(COALESCE(part_of_speech, ''))) IN ('nomen', 'substantiv', 'noun')
-              OR LOWER(TRIM(COALESCE(article, ''))) IN ('der', 'die', 'das')
-          )
-    )");
-    QVariantMap args;
-
-    if (!groupSyncId.trimmed().isEmpty()) {
-        sql += QStringLiteral(" AND group_sync_id = :group_sync_id");
-        args.insert(QStringLiteral(":group_sync_id"), groupSyncId.trimmed());
-    }
-
-    return m_database.selectInt(sql + QStringLiteral(";"), args);
+    return fetchNouns(groupSyncId).size();
 }
 
 int DLQuizRepository::getTranslationQuizWordCount(const QString& groupSyncId, const QString& partOfSpeech)

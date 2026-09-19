@@ -37,7 +37,7 @@ QVariantList DLQuizService::availableQuizModes()
     QVariantMap articleMode;
     articleMode.insert(QStringLiteral("type"), quizTypeToString(ArticleQuiz));
     articleMode.insert(QStringLiteral("title"), quizTypeTitle(ArticleQuiz));
-    articleMode.insert(QStringLiteral("description"), QStringLiteral("Choose der, die, or das for saved German nouns."));
+    articleMode.insert(QStringLiteral("description"), QStringLiteral("Choose der, die, das, or Plural for saved German nouns."));
     articleMode.insert(QStringLiteral("availableCount"), articleCount);
     articleMode.insert(QStringLiteral("minimumCount"), 1);
     articleMode.insert(QStringLiteral("available"), articleCount >= 1);
@@ -135,6 +135,14 @@ int DLQuizService::availableTranslationQuizQuestionCount(const QStringList& grou
     return count;
 }
 
+int DLQuizService::availableArticleQuizQuestionCount(const QStringList& groupSyncIds,
+                                                     const QStringList& learningStates)
+{
+    const int count = eligibleArticleWords(groupSyncIds, learningStates).size();
+    m_lastError.clear();
+    return count;
+}
+
 bool DLQuizService::canStartQuiz(const QString& type, const QString& groupSyncId, int questionCount, const QString& partOfSpeech)
 {
     const QuizType quizType = quizTypeFromString(type);
@@ -212,6 +220,35 @@ bool DLQuizService::canStartTranslationQuiz(const QStringList& groupSyncIds,
     return true;
 }
 
+bool DLQuizService::canStartArticleQuiz(const QStringList& groupSyncIds,
+                                        const QStringList& learningStates,
+                                        int questionCount)
+{
+    if (learningStates.isEmpty()) {
+        m_lastError = QStringLiteral("Select at least one learning state.");
+        return false;
+    }
+    if (questionCount <= 0) {
+        m_lastError = QStringLiteral("Choose at least 1 question.");
+        return false;
+    }
+
+    const int availableCount = eligibleArticleWords(groupSyncIds, learningStates).size();
+    if (availableCount == 0) {
+        m_lastError = QStringLiteral("No nouns match the selected filters.");
+        return false;
+    }
+    if (questionCount > availableCount) {
+        m_lastError = QStringLiteral("This setup only has %1 available %2.")
+            .arg(availableCount)
+            .arg(availableCount == 1 ? QStringLiteral("noun") : QStringLiteral("nouns"));
+        return false;
+    }
+
+    m_lastError.clear();
+    return true;
+}
+
 bool DLQuizService::startQuiz(const QString& type, const QString& groupSyncId, int questionCount, const QString& partOfSpeech)
 {
     const QuizType quizType = quizTypeFromString(type);
@@ -275,6 +312,33 @@ bool DLQuizService::startTranslationQuiz(const QStringList& groupSyncIds,
 
     m_selectedQuizType = TranslationQuiz;
     m_session.start(quizTypeToString(TranslationQuiz), quizTypeTitle(TranslationQuiz), QString(), questions);
+    m_lastError.clear();
+    return true;
+}
+
+bool DLQuizService::startArticleQuiz(const QStringList& groupSyncIds,
+                                     const QStringList& learningStates,
+                                     int questionCount)
+{
+    if (!canStartArticleQuiz(groupSyncIds, learningStates, questionCount)) {
+        return false;
+    }
+
+    const QList<DLWord> pool = eligibleArticleWords(groupSyncIds, learningStates);
+    QList<DLWord> questionWords = pool;
+    std::shuffle(questionWords.begin(), questionWords.end(), *QRandomGenerator::global());
+    const QList<DLQuizQuestion> questions = buildQuestions(
+        ArticleQuiz,
+        questionWords,
+        pool,
+        std::min(questionCount, static_cast<int>(questionWords.size())));
+    if (questions.isEmpty()) {
+        m_lastError = QStringLiteral("Unable to build quiz questions.");
+        return false;
+    }
+
+    m_selectedQuizType = ArticleQuiz;
+    m_session.start(quizTypeToString(ArticleQuiz), quizTypeTitle(ArticleQuiz), QString(), questions);
     m_lastError.clear();
     return true;
 }
@@ -415,6 +479,33 @@ QList<DLWord> DLQuizService::eligibleTranslationWords(const QStringList& groupSy
     return eligible;
 }
 
+QList<DLWord> DLQuizService::eligibleArticleWords(const QStringList& groupSyncIds,
+                                                  const QStringList& learningStates) const
+{
+    if (learningStates.isEmpty()) {
+        return {};
+    }
+
+    QSet<QString> wantedStates;
+    for (const QString& state : learningStates) {
+        wantedStates.insert(state.trimmed().toLower());
+    }
+
+    const QList<DLWord> candidates = DLQuizRepository(m_database).fetchArticleQuizWords(groupSyncIds);
+    QList<DLWord> eligible;
+    QSet<QString> seenWordIds;
+    for (const DLWord& word : candidates) {
+        if (word.syncId.isEmpty()
+            || seenWordIds.contains(word.syncId)
+            || !wantedStates.contains(learningStateForWord(word))) {
+            continue;
+        }
+        seenWordIds.insert(word.syncId);
+        eligible.append(word);
+    }
+    return eligible;
+}
+
 QString DLQuizService::learningStateForWord(const DLWord& word) const
 {
     const int attempts = word.reviewStats.correctAnswers + word.reviewStats.wrongAnswers;
@@ -466,14 +557,24 @@ DLQuizQuestion DLQuizService::buildQuestion(QuizType type,
     question.exampleNative = word.examplePhraseNative;
 
     if (type == ArticleQuiz) {
-        const QString article = word.article.trimmed();
-        if (article != QStringLiteral("der") && article != QStringLiteral("die") && article != QStringLiteral("das")) {
+        const QString storedArticle = word.article.trimmed().toLower();
+        QString article = storedArticle;
+        if (storedArticle == QStringLiteral("plural") || storedArticle == QStringLiteral("plural_only")) {
+            article = QStringLiteral("Plural");
+        } else if (storedArticle != QStringLiteral("der")
+                   && storedArticle != QStringLiteral("die")
+                   && storedArticle != QStringLiteral("das")) {
             return {};
         }
 
         question.instruction = QStringLiteral("Choose the correct article.");
         question.answer = article;
-        question.options = { QStringLiteral("der"), QStringLiteral("die"), QStringLiteral("das") };
+        question.options = {
+            QStringLiteral("der"),
+            QStringLiteral("die"),
+            QStringLiteral("das"),
+            QStringLiteral("Plural")
+        };
         return question;
     }
 

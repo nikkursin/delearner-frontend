@@ -27,9 +27,14 @@ private slots:
     void defaultLaunchUsesAvailableQuestionCount();
     void customTranslationSetupFiltersAndDeduplicatesWords();
     void customTranslationSetupSupportsBothDirectionsAndOneQuestion();
+    void customArticleSetupFiltersDeduplicatesAndSupportsPluralOnlyNouns();
 
 private:
     QString insertWord(const QString& german, const QString& native, const QStringList& groupIds = {});
+    QString insertNoun(const QString& german,
+                       const QString& native,
+                       const QString& article,
+                       const QStringList& groupIds = {});
     void setStats(const QString& wordId, int correct, int wrong, const QVariant& dueAt = {});
 
     QString m_dbPath;
@@ -59,6 +64,20 @@ QString TestQuizService::insertWord(const QString& german, const QString& native
     word.germanWord = german;
     word.nativeTranslation = native;
     word.partOfSpeech = QStringLiteral("Verb");
+    word.groupSyncIds = groupIds;
+    return DLWordRepository(DLDatabaseManager::instance()).insertWord(word);
+}
+
+QString TestQuizService::insertNoun(const QString& german,
+                                    const QString& native,
+                                    const QString& article,
+                                    const QStringList& groupIds)
+{
+    DLWord word;
+    word.germanWord = german;
+    word.nativeTranslation = native;
+    word.partOfSpeech = QStringLiteral("noun");
+    word.article = article;
     word.groupSyncIds = groupIds;
     return DLWordRepository(DLDatabaseManager::instance()).insertWord(word);
 }
@@ -192,6 +211,71 @@ void TestQuizService::customTranslationSetupSupportsBothDirectionsAndOneQuestion
     QCOMPARE(question.value(QStringLiteral("answer")).toString(), QStringLiteral("gehen"));
     QCOMPARE(question.value(QStringLiteral("instruction")).toString(), QStringLiteral("Choose the German translation."));
     QCOMPARE(question.value(QStringLiteral("options")).toList().size(), 1);
+}
+
+void TestQuizService::customArticleSetupFiltersDeduplicatesAndSupportsPluralOnlyNouns()
+{
+    DLGroupRepository groups(DLDatabaseManager::instance());
+    DLWordGroup basics;
+    basics.name = QStringLiteral("Basics");
+    DLWordGroup travel;
+    travel.name = QStringLiteral("Travel");
+    const QString basicsId = groups.insertGroup(basics);
+    const QString travelId = groups.insertGroup(travel);
+
+    const QString hardPluralId = insertNoun(
+        QStringLiteral("Eltern"),
+        QStringLiteral("parents"),
+        QStringLiteral("plural_only"),
+        { basicsId, travelId });
+    const QString learningId = insertNoun(
+        QStringLiteral("Tuer"),
+        QStringLiteral("door"),
+        QStringLiteral("die"),
+        { travelId });
+    const QString masteredId = insertNoun(
+        QStringLiteral("Haus"),
+        QStringLiteral("house"),
+        QStringLiteral("das"),
+        { basicsId });
+    setStats(hardPluralId, 1, 2);
+    setStats(masteredId, 9, 1);
+
+    DLQuizService service(DLDatabaseManager::instance());
+    const QStringList allStates = {
+        QStringLiteral("hard"),
+        QStringLiteral("learning"),
+        QStringLiteral("mastered")
+    };
+    QCOMPARE(service.availableArticleQuizQuestionCount({ basicsId, travelId }, allStates), 3);
+    QCOMPARE(service.availableArticleQuizQuestionCount(
+                 { basicsId, travelId },
+                 { QStringLiteral("hard") }),
+             1);
+    QVERIFY(!service.canStartArticleQuiz({ basicsId }, {}, 1));
+    QCOMPARE(service.lastError(), QStringLiteral("Select at least one learning state."));
+    QVERIFY(!service.canStartArticleQuiz(
+        { basicsId, travelId },
+        { QStringLiteral("hard") },
+        2));
+    QCOMPARE(service.lastError(), QStringLiteral("This setup only has 1 available noun."));
+
+    QVERIFY2(service.startArticleQuiz(
+                 { basicsId, travelId },
+                 { QStringLiteral("hard") },
+                 1),
+             qPrintable(service.lastError()));
+    const QVariantMap question = service.session().currentQuestion();
+    QCOMPARE(question.value(QStringLiteral("wordId")).toString(), hardPluralId);
+    QCOMPARE(question.value(QStringLiteral("answer")).toString(), QStringLiteral("Plural"));
+    QCOMPARE(question.value(QStringLiteral("options")).toStringList(),
+             QStringList({
+                 QStringLiteral("der"),
+                 QStringLiteral("die"),
+                 QStringLiteral("das"),
+                 QStringLiteral("Plural")
+             }));
+    QVERIFY(!learningId.isEmpty());
 }
 
 QTEST_MAIN(TestQuizService)
