@@ -28,6 +28,10 @@ private slots:
     void customTranslationSetupFiltersAndDeduplicatesWords();
     void customTranslationSetupSupportsBothDirectionsAndOneQuestion();
     void customArticleSetupFiltersDeduplicatesAndSupportsPluralOnlyNouns();
+    void articleSessionAcceptsCanonicalArticles_data();
+    void articleSessionAcceptsCanonicalArticles();
+    void articleSessionRecordsOneResultAndFinishes();
+    void articleSessionLeavesUnansweredQuestionUntouched();
 
 private:
     QString insertWord(const QString& german, const QString& native, const QStringList& groupIds = {});
@@ -276,6 +280,103 @@ void TestQuizService::customArticleSetupFiltersDeduplicatesAndSupportsPluralOnly
                  QStringLiteral("Plural")
              }));
     QVERIFY(!learningId.isEmpty());
+}
+
+void TestQuizService::articleSessionAcceptsCanonicalArticles_data()
+{
+    QTest::addColumn<QString>("storedArticle");
+    QTest::addColumn<QString>("expectedAnswer");
+
+    QTest::newRow("der") << QStringLiteral("der") << QStringLiteral("der");
+    QTest::newRow("die") << QStringLiteral("die") << QStringLiteral("die");
+    QTest::newRow("das") << QStringLiteral("das") << QStringLiteral("das");
+    QTest::newRow("plural-only") << QStringLiteral("plural_only") << QStringLiteral("Plural");
+}
+
+void TestQuizService::articleSessionAcceptsCanonicalArticles()
+{
+    QFETCH(QString, storedArticle);
+    QFETCH(QString, expectedAnswer);
+
+    const QString wordId = insertNoun(
+        QStringLiteral("Testwort"),
+        QStringLiteral("test word"),
+        storedArticle);
+    QVERIFY(!wordId.isEmpty());
+
+    DLQuizService service(DLDatabaseManager::instance());
+    QVERIFY2(service.startArticleQuiz({}, { QStringLiteral("learning") }, 1),
+             qPrintable(service.lastError()));
+
+    const QVariantMap question = service.session().currentQuestion();
+    QCOMPARE(question.value(QStringLiteral("answer")).toString(), expectedAnswer);
+    QCOMPARE(question.value(QStringLiteral("options")).toStringList(),
+             QStringList({
+                 QStringLiteral("der"),
+                 QStringLiteral("die"),
+                 QStringLiteral("das"),
+                 QStringLiteral("Plural")
+             }));
+
+    const QVariantMap answered = service.session().submitAnswer(expectedAnswer);
+    QVERIFY(answered.value(QStringLiteral("isCorrect")).toBool());
+    QCOMPARE(answered.value(QStringLiteral("selectedAnswer")).toString(), expectedAnswer);
+}
+
+void TestQuizService::articleSessionRecordsOneResultAndFinishes()
+{
+    const QString wordId = insertNoun(
+        QStringLiteral("Tisch"),
+        QStringLiteral("table"),
+        QStringLiteral("der"));
+    QVERIFY(!wordId.isEmpty());
+
+    DLQuizService service(DLDatabaseManager::instance());
+    QVERIFY2(service.startArticleQuiz({}, { QStringLiteral("learning") }, 1),
+             qPrintable(service.lastError()));
+
+    const QVariantMap firstSubmission = service.session().submitAnswer(QStringLiteral("die"));
+    QVERIFY(firstSubmission.value(QStringLiteral("isAnswered")).toBool());
+    QVERIFY(!firstSubmission.value(QStringLiteral("isCorrect")).toBool());
+    QCOMPARE(firstSubmission.value(QStringLiteral("feedback")).toString(),
+             QStringLiteral("Correct answer: der"));
+
+    const QVariantMap duplicateSubmission = service.session().submitAnswer(QStringLiteral("der"));
+    QCOMPARE(duplicateSubmission.value(QStringLiteral("selectedAnswer")).toString(),
+             QStringLiteral("die"));
+
+    const DLWordReviewStats stats = DLReviewStatsRepository(DLDatabaseManager::instance()).fetchStats(wordId);
+    QCOMPARE(stats.correctAnswers, 0);
+    QCOMPARE(stats.wrongAnswers, 1);
+    QCOMPARE(service.session().progress().value(QStringLiteral("answered")).toInt(), 1);
+
+    QVERIFY(!service.session().nextQuestion());
+    QVERIFY(service.session().isFinished());
+    const QVariantMap result = service.session().result();
+    QCOMPARE(result.value(QStringLiteral("total")).toInt(), 1);
+    QCOMPARE(result.value(QStringLiteral("answered")).toInt(), 1);
+    QCOMPARE(result.value(QStringLiteral("wrong")).toInt(), 1);
+}
+
+void TestQuizService::articleSessionLeavesUnansweredQuestionUntouched()
+{
+    const QString wordId = insertNoun(
+        QStringLiteral("Eltern"),
+        QStringLiteral("parents"),
+        QStringLiteral("plural_only"));
+    QVERIFY(!wordId.isEmpty());
+
+    DLQuizService service(DLDatabaseManager::instance());
+    QVERIFY2(service.startArticleQuiz({}, { QStringLiteral("learning") }, 1),
+             qPrintable(service.lastError()));
+    QCOMPARE(service.session().currentQuestion().value(QStringLiteral("answer")).toString(),
+             QStringLiteral("Plural"));
+
+    service.resetQuiz();
+    const DLWordReviewStats stats = DLReviewStatsRepository(DLDatabaseManager::instance()).fetchStats(wordId);
+    QCOMPARE(stats.correctAnswers, 0);
+    QCOMPARE(stats.wrongAnswers, 0);
+    QVERIFY(!stats.lastReviewedAt.isValid() || stats.lastReviewedAt.isNull());
 }
 
 QTEST_MAIN(TestQuizService)
