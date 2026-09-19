@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Controls.impl
 
 DLAppPage {
     id: root
@@ -11,83 +10,123 @@ DLAppPage {
     title: ""
     showHeader: false
     activeTab: "quiz"
-    pageBackground: "#ffffff"
+    pageBackground: "#f4f4f4"
     pageBottomPadding: 24
 
-    property var quizModes: []
+    property var homeData: ({ counts: ({ hard: 0, learning: 0, mastered: 0 }), words: [], modes: [] })
+    property var selectedMode: ({})
     property string errorMessage: ""
 
-    readonly property color softPanel: "#f5f5f7"
-    readonly property color iosBlue: "#007aff"
-    readonly property color iosOrange: "#ff9500"
-    readonly property color orangeText: "#c96f00"
-    readonly property color green: "#35a969"
-    readonly property color red: "#ff3b30"
-    readonly property color redSoft: Qt.rgba(255 / 255, 59 / 255, 48 / 255, 0.10)
+    readonly property color textColor: "#3f3f3f"
+    readonly property color mutedText: "#8c8c8c"
+    readonly property color panel: "#ffffff"
+    readonly property color card: "#dddddd"
+    readonly property color hardColor: "#ee2600"
+    readonly property color learningColor: "#ffbd2e"
+    readonly property color masteredColor: "#79b83e"
+    readonly property var quizCards: [
+        { type: "translation", title: "Translation", description: "Pick the native translation for each German word.", symbol: "A" },
+        { type: "article", title: "Article", description: "Choose der, die, das or Plural for saved German nouns.", symbol: "der" },
+        { type: "examples", title: "Examples", description: "Practice writing full sentences from your saved examples.", symbol: "↪", placeholder: true },
+        { type: "writing", title: "Writing", description: "Practice active recall by typing German from your native language.", symbol: "⌨", placeholder: true }
+    ]
 
-    Component.onCompleted: reloadModes()
+    Component.onCompleted: reloadHome()
 
     Connections {
         target: appStateManager
+        function onWordsChanged() { root.reloadHome() }
+    }
 
-        function onWordsChanged() {
-            root.reloadModes();
+    function reloadHome() {
+        homeData = appStateManager.quizHomeData()
+        errorMessage = appStateManager.lastError || ""
+    }
+
+    function activeMode(type) {
+        var modes = homeData.modes || []
+        for (var i = 0; i < modes.length; ++i) {
+            if (modes[i].type === type)
+                return modes[i]
+        }
+        return ({ type: type, available: false, availableCount: 0 })
+    }
+
+    function modeCard(card) {
+        if (card.placeholder)
+            return card
+        var active = activeMode(card.type)
+        return {
+            type: card.type,
+            title: card.title,
+            description: card.description,
+            symbol: card.symbol,
+            placeholder: false,
+            available: active.available,
+            availableCount: active.availableCount,
+            unavailableReason: active.unavailableReason
         }
     }
 
-    function reloadModes() {
-        quizModes = appStateManager.availableQuizModes();
-        errorMessage = appStateManager.lastError || "";
-    }
-
-    function openSetup(mode) {
+    function beginMode(mode) {
+        if (mode.placeholder)
+            return
         if (!mode.available) {
-            errorMessage = mode.unavailableReason || "Not enough words for this quiz.";
-            return;
+            errorMessage = mode.unavailableReason || "Not enough words for this quiz."
+            return
         }
-
-        appStateManager.goQuizSetupPage(mode.type);
+        if (!appStateManager.startDefaultQuiz(mode.type))
+            errorMessage = appStateManager.lastError || "Unable to start this quiz."
     }
 
-    function modeForType(type) {
-        for (var i = 0; i < quizModes.length; ++i) {
-            if (quizModes[i].type === type) {
-                return quizModes[i];
-            }
-        }
+    function openActions(mode) {
+        if (mode.placeholder)
+            return
+        selectedMode = mode
+        modeActions.open()
+    }
 
-        return ({
-                availableCount: 0
-            });
+    function clearScore(wordId) {
+        if (!appStateManager.clearQuizScore(wordId)) {
+            errorMessage = appStateManager.lastError || "Unable to clear this score."
+            return
+        }
+        errorMessage = ""
+    }
+
+    function articleColor(article) {
+        if (article === "der") return "#303ec4"
+        if (article === "die") return "#d52aa0"
+        if (article === "das") return "#35a969"
+        return "#777777"
+    }
+
+    function stateColor(state) {
+        if (state === "hard") return hardColor
+        if (state === "mastered") return masteredColor
+        return learningColor
     }
 
     Item {
         Layout.fillWidth: true
-        Layout.preferredHeight: 90
+        Layout.preferredHeight: 78
 
         Column {
-            anchors {
-                left: parent.left
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-            }
-            spacing: 5
-
+            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
+            spacing: 4
             Text {
                 width: parent.width
                 text: "Quiz"
-                color: root.textMain
-                font.pixelSize: 34
-                font.weight: Font.ExtraBold
+                color: root.textColor
+                font.pixelSize: 31
+                font.weight: Font.Bold
                 elide: Text.ElideRight
             }
-
             Text {
                 width: parent.width
-                text: "Choose a practice mode and start a quiz session."
-                color: root.textMuted
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
+                text: "Choose a practice mode and start a session."
+                color: root.mutedText
+                font.pixelSize: 14
                 elide: Text.ElideRight
             }
         }
@@ -95,61 +134,91 @@ DLAppPage {
 
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 14
-        spacing: 14
+        Layout.topMargin: 8
+        spacing: 8
 
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 164
+        Repeater {
+            model: root.quizCards
+            delegate: Rectangle {
+                id: modeCard
+                required property var modelData
+                readonly property var mode: root.modeCard(modelData)
 
-            ColumnLayout {
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    verticalCenter: parent.verticalCenter
-                    leftMargin: 10
-                    rightMargin: 10
-                }
-                spacing: 10
+                objectName: "quizMode_" + mode.type
+                Layout.fillWidth: true
+                Layout.preferredHeight: 66
+                radius: 17
+                color: modeMouse.pressed && !mode.placeholder ? "#d3d3d3" : root.card
+                opacity: mode.placeholder ? 0.72 : 1
 
-                Rectangle {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: 82
-                    Layout.preferredHeight: 82
-                    radius: 26
-                    color: Qt.rgba(0 / 255, 122 / 255, 255 / 255, 0.10)
+                Behavior on color { ColorAnimation { duration: 100 } }
 
-                    IconImage {
-                        anchors.centerIn: parent
-                        width: 42
-                        height: 42
-                        source: Qt.resolvedUrl("../../assets/icons/brain_quiz_icon.svg")
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 11
+                    spacing: 9
+
+                    Rectangle {
+                        Layout.preferredWidth: 42
+                        Layout.preferredHeight: 42
+                        radius: 10
+                        color: "#f8f8f8"
+                        Text {
+                            anchors.centerIn: parent
+                            text: modeCard.mode.symbol
+                            color: "#222222"
+                            font.pixelSize: modeCard.mode.type === "article" ? 11 : 18
+                            font.weight: Font.Bold
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                            Layout.fillWidth: true
+                            text: modeCard.mode.title
+                            color: "#111111"
+                            font.pixelSize: 14
+                            font.weight: Font.Bold
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modeCard.mode.description
+                            color: "#7d7d7d"
+                            font.pixelSize: 10
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Button {
+                        id: actionButton
+                        objectName: "quizModeActions_" + modeCard.mode.type
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 44
+                        enabled: !modeCard.mode.placeholder
+                        padding: 0
+                        text: "⋮"
+                        onClicked: root.openActions(modeCard.mode)
+                        contentItem: Text {
+                            text: actionButton.text
+                            color: "#111111"
+                            font.pixelSize: 24
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Item {}
                     }
                 }
 
-                Text {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    text: "Choose Quiz Type"
-                    color: root.textMain
-                    horizontalAlignment: Text.AlignHCenter
-                    font.pixelSize: 24
-                    font.weight: Font.ExtraBold
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
-                    text: "Practice vocabulary through translation and German article recognition."
-                    color: root.textMuted
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    font.pixelSize: 15
-                    lineHeight: 1.22
+                MouseArea {
+                    id: modeMouse
+                    anchors { fill: parent; rightMargin: 58 }
+                    enabled: !modeCard.mode.placeholder
+                    onClicked: root.beginMode(modeCard.mode)
                 }
             }
         }
@@ -157,171 +226,340 @@ DLAppPage {
         Text {
             visible: root.errorMessage.length > 0
             Layout.fillWidth: true
+            Layout.topMargin: 4
+            Layout.bottomMargin: 4
             text: root.errorMessage
-            color: root.red
-            wrapMode: Text.WordWrap
-            font.pixelSize: 14
+            color: root.hardColor
+            font.pixelSize: 12
             font.weight: Font.DemiBold
-
-            Rectangle {
-                anchors {
-                    fill: parent
-                    margins: -10
-                }
-                z: -1
-                radius: 14
-                color: root.redSoft
-            }
+            wrapMode: Text.WordWrap
         }
+    }
+
+    Text {
+        Layout.fillWidth: true
+        Layout.topMargin: 14
+        Layout.bottomMargin: 8
+        text: "STATISTICS"
+        color: "#a3a3a3"
+        font.pixelSize: 10
+    }
+
+    Rectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 205
+        radius: 17
+        color: root.panel
+
+        RowLayout {
+            anchors { fill: parent; leftMargin: 14; rightMargin: 14; topMargin: 12; bottomMargin: 14 }
+            spacing: 12
+            StatColumn { label: "Hard"; value: Number((root.homeData.counts || {}).hard || 0); barColor: root.hardColor; heightFactor: 0.56 }
+            StatColumn { label: "Learning"; value: Number((root.homeData.counts || {}).learning || 0); barColor: root.learningColor; heightFactor: 0.92 }
+            StatColumn { label: "Mastered"; value: Number((root.homeData.counts || {}).mastered || 0); barColor: root.masteredColor; heightFactor: 0.75 }
+        }
+    }
+
+    Text {
+        Layout.fillWidth: true
+        Layout.topMargin: 14
+        Layout.bottomMargin: 8
+        text: "WORDS"
+        color: "#a3a3a3"
+        font.pixelSize: 10
+    }
+
+    Text {
+        visible: (root.homeData.words || []).length === 0
+        Layout.fillWidth: true
+        Layout.topMargin: 14
+        Layout.bottomMargin: 24
+        text: "Add vocabulary to start practicing."
+        color: root.mutedText
+        horizontalAlignment: Text.AlignHCenter
+        font.pixelSize: 13
+    }
+
+    ColumnLayout {
+        visible: (root.homeData.words || []).length > 0
+        Layout.fillWidth: true
+        spacing: 7
 
         Repeater {
-            model: root.quizModes
-
-            delegate: QuizModeCard {
+            model: root.homeData.words || []
+            delegate: SwipeDelegate {
+                id: wordRow
                 required property var modelData
 
+                objectName: "quizWord_" + modelData.id
                 Layout.fillWidth: true
-                mode: modelData
-                onClicked: root.openSetup(modelData)
+                Layout.preferredHeight: 56
+                padding: 0
+                clip: true
+
+                swipe.right: Button {
+                    id: clearAction
+                    objectName: "clearScore_" + wordRow.modelData.id
+                    width: 88
+                    height: wordRow.height
+                    padding: 0
+                    text: "Clear\nScore"
+                    Accessible.name: "Clear score for " + wordRow.modelData.german_word
+                    onClicked: {
+                        wordRow.swipe.close()
+                        root.clearScore(wordRow.modelData.id)
+                    }
+                    contentItem: Text {
+                        text: clearAction.text
+                        color: "white"
+                        font.pixelSize: 10
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle { color: "#dd3543"; radius: 17 }
+                }
+
+                contentItem: Rectangle {
+                    radius: 17
+                    color: root.panel
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 8
+
+                        Rectangle {
+                            visible: String(wordRow.modelData.article || "").length > 0
+                            Layout.preferredWidth: articleText.implicitWidth + 12
+                            Layout.preferredHeight: 18
+                            radius: 9
+                            color: root.articleColor(wordRow.modelData.article)
+                            Text {
+                                id: articleText
+                                anchors.centerIn: parent
+                                text: wordRow.modelData.article === "plural_only" ? "Pl." : wordRow.modelData.article
+                                color: "white"
+                                font.pixelSize: 9
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Text {
+                                Layout.fillWidth: true
+                                text: wordRow.modelData.german_word || ""
+                                color: root.textColor
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: wordRow.modelData.native_translation || ""
+                                color: root.mutedText
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Item {
+                            Layout.preferredWidth: 37
+                            Layout.preferredHeight: 37
+                            Canvas {
+                                anchors.fill: parent
+                                visible: wordRow.modelData.success_percent !== undefined && wordRow.modelData.success_percent !== null
+                                onPaint: {
+                                    var ctx = getContext("2d")
+                                    var percent = Number(wordRow.modelData.success_percent || 0)
+                                    ctx.reset()
+                                    ctx.lineWidth = 2
+                                    ctx.strokeStyle = "#dedede"
+                                    ctx.beginPath()
+                                    ctx.arc(width / 2, height / 2, width / 2 - 3, 0, Math.PI * 2)
+                                    ctx.stroke()
+                                    ctx.strokeStyle = root.stateColor(wordRow.modelData.learning_state)
+                                    ctx.beginPath()
+                                    ctx.arc(width / 2, height / 2, width / 2 - 3, -Math.PI / 2,
+                                            -Math.PI / 2 + Math.PI * 2 * percent / 100)
+                                    ctx.stroke()
+                                }
+                            }
+                            Text {
+                                anchors.centerIn: parent
+                                text: wordRow.modelData.success_percent === undefined || wordRow.modelData.success_percent === null
+                                      ? "New" : wordRow.modelData.success_percent + "%"
+                                color: root.mutedText
+                                font.pixelSize: 8
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    component StatColumn: Item {
+        id: stat
+        required property string label
+        required property int value
+        required property color barColor
+        required property real heightFactor
+        Layout.fillWidth: true
+        Layout.fillHeight: true
 
         Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 72
-            Layout.topMargin: 0
-            radius: 16
-            color: root.softPanel
+            anchors { left: parent.left; right: parent.right; bottom: statLabel.top; bottomMargin: 7 }
+            height: Math.max(72, (parent.height - 34) * stat.heightFactor)
+            radius: Math.min(width / 2, 24)
+            color: stat.barColor
+            Text {
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 12 }
+                text: String(stat.value)
+                color: "white"
+                font.pixelSize: 21
+                font.weight: Font.DemiBold
+            }
+        }
+        Text {
+            id: statLabel
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
+            text: stat.label
+            color: stat.barColor
+            font.pixelSize: 12
+        }
+    }
+
+    Popup {
+        id: modeActions
+        objectName: "quizModeActionsSheet"
+        parent: Overlay.overlay
+        modal: true
+        focus: true
+        padding: 0
+        width: parent ? parent.width : root.width
+        height: Math.min(360, parent ? parent.height * 0.48 : 360)
+        x: 0
+        y: parent ? parent.height - height : 0
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.36) }
+
+        enter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 170; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.98; to: 1; duration: 170; easing.type: Easing.OutCubic }
+        }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 120; easing.type: Easing.InCubic } }
+        background: Rectangle { color: "#fafafa"; radius: 28 }
+
+        contentItem: ColumnLayout {
+            spacing: 9
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 8
+                Layout.preferredWidth: 11
+                Layout.preferredHeight: 11
+                radius: 6
+                color: "#dddddd"
+            }
 
             RowLayout {
-                anchors.fill: parent
-                anchors.margins: 10
-                spacing: 10
-
-                StatBlock {
-                    label: "Words Available"
-                    value: String((root.modeForType("translation").availableCount || 0))
-                }
-
-                StatBlock {
-                    label: "Nouns Available"
-                    value: String((root.modeForType("article").availableCount || 0))
-                }
-            }
-        }
-
-        Text {
-            Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            text: "Translation Quiz requires enough translated words. Article Quiz requires nouns with saved articles."
-            color: "#8a8a8e"
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            font.pixelSize: 12
-            lineHeight: 1.15
-        }
-    }
-
-    component QuizModeCard: Button {
-        id: card
-
-        property var mode: ({})
-        readonly property bool article: card.mode.type === "article"
-        readonly property color accent: article ? root.iosOrange : root.iosBlue
-        readonly property color titleColor: article ? root.orangeText : root.iosBlue
-
-        Layout.fillWidth: true
-        Layout.preferredHeight: 96
-        enabled: true
-        text: ""
-
-        contentItem: RowLayout {
-            anchors.fill: parent
-            anchors.margins: 16
-            spacing: 14
-
-            Rectangle {
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
-                radius: 14
-                color: card.mode.available ? card.accent : "#c7c7cc"
-
-                Text {
-                    anchors.centerIn: parent
-                    text: card.article ? "der" : "A"
-                    color: "white"
-                    font.pixelSize: card.article ? 15 : 19
-                    font.weight: Font.ExtraBold
-                }
-            }
-
-            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 3
-
-                Text {
-                    Layout.fillWidth: true
-                    text: card.mode.title || ""
-                    color: card.mode.available ? card.titleColor : root.textMuted
-                    font.pixelSize: 18
-                    font.weight: Font.ExtraBold
-                    elide: Text.ElideRight
+                Layout.leftMargin: 22
+                Layout.rightMargin: 22
+                spacing: 10
+                Rectangle {
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
+                    radius: 11
+                    color: "#e1e1e1"
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.selectedMode.symbol || "A"
+                        color: "#222222"
+                        font.pixelSize: 17
+                        font.weight: Font.Bold
+                    }
                 }
-
-                Text {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: card.mode.available ? (card.mode.description || "") : (card.mode.unavailableReason || "Unavailable")
-                    color: "#5d5d63"
+                    spacing: 2
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.selectedMode.title || "Quiz"
+                        color: "#111111"
+                        font.pixelSize: 17
+                        font.weight: Font.Bold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: Number(root.selectedMode.availableCount || 0) + " words"
+                        color: root.mutedText
+                        font.pixelSize: 12
+                    }
+                }
+            }
+
+            SheetAction {
+                label: "⚙  Custom"
+                onTriggered: {
+                    modeActions.close()
+                    appStateManager.goQuizSetupPage(root.selectedMode.type)
+                }
+            }
+            SheetAction { label: "ⓘ  Report a problem"; onTriggered: modeActions.close() }
+
+            Button {
+                id: beginButton
+                objectName: "beginDefaultQuiz"
+                Layout.fillWidth: true
+                Layout.leftMargin: 22
+                Layout.rightMargin: 22
+                Layout.topMargin: 2
+                Layout.bottomMargin: 18
+                Layout.preferredHeight: 49
+                text: "Begin"
+                enabled: root.selectedMode.available === true
+                onClicked: {
+                    modeActions.close()
+                    root.beginMode(root.selectedMode)
+                }
+                contentItem: Text {
+                    text: beginButton.text
+                    color: "white"
                     font.pixelSize: 14
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    lineHeight: 1.08
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                 }
+                background: Rectangle { radius: 24; color: beginButton.enabled ? "#929292" : "#c7c7c7" }
             }
-
-            Text {
-                text: "›"
-                color: "#9a9aa0"
-                font.pixelSize: 28
-                font.weight: Font.Light
-            }
-        }
-
-        background: Rectangle {
-            radius: 18
-            color: card.article ? Qt.rgba(255 / 255, 149 / 255, 0 / 255, card.down ? 0.18 : 0.12) : Qt.rgba(0 / 255, 122 / 255, 255 / 255, card.down ? 0.15 : 0.10)
-            border.color: card.article ? Qt.rgba(255 / 255, 149 / 255, 0 / 255, 0.35) : Qt.rgba(0 / 255, 122 / 255, 255 / 255, 0.32)
-            border.width: 2
-            opacity: card.mode.available ? 1.0 : 0.72
         }
     }
 
-    component StatBlock: ColumnLayout {
-        id: statBlock
-
-        property string label: ""
-        property string value: "0"
-
+    component SheetAction: Button {
+        id: sheetAction
+        required property string label
+        signal triggered()
         Layout.fillWidth: true
-        spacing: 3
-
-        Text {
-            Layout.fillWidth: true
-            text: statBlock.value
-            color: root.textMain
-            horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: 19
-            font.weight: Font.ExtraBold
+        Layout.leftMargin: 22
+        Layout.rightMargin: 22
+        Layout.preferredHeight: 49
+        padding: 0
+        onClicked: triggered()
+        contentItem: RowLayout {
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                text: sheetAction.label
+                color: "#222222"
+                font.pixelSize: 14
+                elide: Text.ElideRight
+            }
+            Text { Layout.rightMargin: 16; text: "›"; color: "#222222"; font.pixelSize: 24 }
         }
-
-        Text {
-            Layout.fillWidth: true
-            text: statBlock.label
-            color: "#7a7a80"
-            horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: 11
-        }
+        background: Rectangle { radius: 13; color: sheetAction.down ? "#eeeeee" : "#ffffff" }
     }
 }

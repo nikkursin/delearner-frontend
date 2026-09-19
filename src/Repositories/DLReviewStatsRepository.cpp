@@ -139,6 +139,25 @@ bool DLReviewStatsRepository::upsertStats(const DLWordReviewStats& stats)
     return success;
 }
 
+bool DLReviewStatsRepository::resetStats(const QString& wordSyncId)
+{
+    DLWordReviewStats stats = fetchStats(wordSyncId);
+    if (stats.wordId < 0) {
+        m_database.setLastError(QStringLiteral("Word not found."));
+        qCWarning(dlRepo) << "Cannot reset review stats for missing word" << wordSyncId;
+        return false;
+    }
+
+    stats.correctAnswers = 0;
+    stats.wrongAnswers = 0;
+    stats.lastReviewedAt = {};
+    stats.easeFactor = 2.5;
+    stats.intervalDays = 0;
+    stats.dueAt = {};
+    stats.updatedAt = 0;
+    return upsertStats(stats);
+}
+
 bool DLReviewStatsRepository::incrementAnswer(const QString& wordSyncId, const QString& columnName)
 {
     const QString trimmedSyncId = wordSyncId.trimmed();

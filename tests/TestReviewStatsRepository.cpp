@@ -7,7 +7,9 @@
 #include "DLTestSupport.h"
 #include "Managers/DLDatabaseManager.h"
 #include "Models/DLWord.h"
+#include "Models/DLWordGroup.h"
 #include "Models/DLWordReviewStats.h"
+#include "Repositories/DLGroupRepository.h"
 #include "Repositories/DLReviewStatsRepository.h"
 #include "Repositories/DLWordRepository.h"
 
@@ -25,6 +27,7 @@ private slots:
     void lastReviewedAtIsUpdatedAfterAnswerIncrement();
     void upsertRejectsMissingWordUuid();
     void deletingWordKeepsReviewStatsForSync();
+    void resettingStatsPreservesWordAndGroupMembership();
 
 private:
     QString m_dbPath;
@@ -136,6 +139,54 @@ void TestReviewStatsRepository::deletingWordKeepsReviewStatsForSync()
                  QStringLiteral("SELECT COUNT(*) FROM word_review_stats WHERE word_sync_id = :word_id;"),
                  {{ QStringLiteral(":word_id"), wordId }}),
              1);
+}
+
+void TestReviewStatsRepository::resettingStatsPreservesWordAndGroupMembership()
+{
+    DLWordGroup group;
+    group.name = QStringLiteral("Basics");
+    const QString groupId = DLGroupRepository(DLDatabaseManager::instance()).insertGroup(group);
+    QVERIFY(!groupId.isEmpty());
+
+    DLWord word;
+    word.germanWord = QStringLiteral("Baum");
+    word.nativeTranslation = QStringLiteral("tree");
+    word.partOfSpeech = QStringLiteral("Nomen");
+    word.article = QStringLiteral("der");
+    word.groupSyncIds = { groupId };
+    DLWordRepository words(DLDatabaseManager::instance());
+    const QString wordId = words.insertWord(word);
+    QVERIFY(!wordId.isEmpty());
+
+    DLReviewStatsRepository stats(DLDatabaseManager::instance());
+    DLWordReviewStats reviewed;
+    reviewed.wordSyncId = wordId;
+    reviewed.correctAnswers = 7;
+    reviewed.wrongAnswers = 2;
+    reviewed.lastReviewedAt = 100;
+    reviewed.easeFactor = 3.0;
+    reviewed.intervalDays = 5;
+    reviewed.dueAt = 200;
+    QVERIFY(stats.upsertStats(reviewed));
+
+    const int outboxBeforeReset = DLDatabaseManager::instance().selectInt(
+        QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;"));
+    QVERIFY2(stats.resetStats(wordId), qPrintable(DLDatabaseManager::instance().lastError()));
+
+    const DLWordReviewStats reset = stats.fetchStats(wordId);
+    QCOMPARE(reset.correctAnswers, 0);
+    QCOMPARE(reset.wrongAnswers, 0);
+    QVERIFY(reset.lastReviewedAt.isNull());
+    QCOMPARE(reset.easeFactor, 2.5);
+    QCOMPARE(reset.intervalDays, 0);
+    QVERIFY(reset.dueAt.isNull());
+
+    const DLWord storedWord = words.fetchWordById(wordId);
+    QCOMPARE(storedWord.syncId, wordId);
+    QVERIFY(storedWord.groupSyncIds.contains(groupId));
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;")),
+             outboxBeforeReset + 1);
 }
 
 QTEST_MAIN(TestReviewStatsRepository)

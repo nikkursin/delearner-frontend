@@ -8,6 +8,9 @@
 #include "DLDatabaseManager.h"
 #include "DLLogging.h"
 #include "DLQuizRepository.h"
+#include "DLReviewStatsRepository.h"
+#include "DLWordRepository.h"
+#include "../Models/DLModelMappers.h"
 
 DLQuizService::DLQuizService(DLDatabaseManager& database)
     : m_database(database)
@@ -43,6 +46,76 @@ QVariantList DLQuizService::availableQuizModes()
 
     m_lastError.clear();
     return modes;
+}
+
+QVariantMap DLQuizService::quizHomeData()
+{
+    QList<DLWord> words = DLWordRepository(m_database).fetchAllWords(QStringLiteral("newest"));
+    std::stable_sort(words.begin(), words.end(), [](const DLWord& left, const DLWord& right) {
+        const qint64 leftDue = left.reviewStats.dueAt.toLongLong();
+        const qint64 rightDue = right.reviewStats.dueAt.toLongLong();
+        if ((leftDue > 0) != (rightDue > 0)) {
+            return leftDue > 0;
+        }
+        if (leftDue > 0 && leftDue != rightDue) {
+            return leftDue < rightDue;
+        }
+
+        const qint64 leftReviewed = left.reviewStats.lastReviewedAt.toLongLong();
+        const qint64 rightReviewed = right.reviewStats.lastReviewedAt.toLongLong();
+        if ((leftReviewed > 0) != (rightReviewed > 0)) {
+            return leftReviewed == 0;
+        }
+        return leftReviewed < rightReviewed;
+    });
+
+    int hardCount = 0;
+    int learningCount = 0;
+    int masteredCount = 0;
+    QVariantList wordRows;
+    QSet<QString> seenWordIds;
+
+    for (const DLWord& word : words) {
+        if (word.syncId.isEmpty() || seenWordIds.contains(word.syncId)) {
+            continue;
+        }
+        seenWordIds.insert(word.syncId);
+
+        const int attempts = word.reviewStats.correctAnswers + word.reviewStats.wrongAnswers;
+        const double successRate = attempts > 0
+            ? static_cast<double>(word.reviewStats.correctAnswers) / attempts
+            : 0.0;
+        QString learningState = QStringLiteral("learning");
+        if (attempts > 5 && successRate >= 0.9) {
+            learningState = QStringLiteral("mastered");
+            ++masteredCount;
+        } else if (attempts > 0 && successRate < 0.4) {
+            learningState = QStringLiteral("hard");
+            ++hardCount;
+        } else {
+            ++learningCount;
+        }
+
+        QVariantMap row = DLModelMappers::wordToMap(word);
+        row.insert(QStringLiteral("attempt_count"), attempts);
+        row.insert(QStringLiteral("success_percent"), attempts > 0
+            ? qRound(successRate * 100.0)
+            : QVariant());
+        row.insert(QStringLiteral("learning_state"), learningState);
+        wordRows.append(row);
+    }
+
+    QVariantMap counts;
+    counts.insert(QStringLiteral("hard"), hardCount);
+    counts.insert(QStringLiteral("learning"), learningCount);
+    counts.insert(QStringLiteral("mastered"), masteredCount);
+
+    QVariantMap result;
+    result.insert(QStringLiteral("counts"), counts);
+    result.insert(QStringLiteral("words"), wordRows);
+    result.insert(QStringLiteral("modes"), availableQuizModes());
+    m_lastError.clear();
+    return result;
 }
 
 int DLQuizService::availableQuizQuestionCount(const QString& type, const QString& groupSyncId, const QString& partOfSpeech)
@@ -125,6 +198,20 @@ bool DLQuizService::startQuiz(const QString& type, const QString& groupSyncId, i
     qCInfo(dlQuiz) << "Started quiz with question count" << questions.size();
     m_lastError.clear();
     return true;
+}
+
+bool DLQuizService::startDefaultQuiz(const QString& type)
+{
+    const QuizType quizType = quizTypeFromString(type);
+    const int availableCount = availableQuestionCount(quizType, QString());
+    return startQuiz(type, QString(), std::min(10, availableCount), QString());
+}
+
+bool DLQuizService::clearReviewStats(const QString& wordSyncId)
+{
+    const bool success = DLReviewStatsRepository(m_database).resetStats(wordSyncId.trimmed());
+    m_lastError = success ? QString() : m_database.lastError();
+    return success;
 }
 
 void DLQuizService::resetQuiz()

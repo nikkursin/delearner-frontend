@@ -5,6 +5,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 
 #include "DLQuizSession.h"
 #include "../Models/DLWord.h"
@@ -17,9 +18,12 @@ public:
     explicit DLQuizService(DLDatabaseManager& database);
 
     QVariantList availableQuizModes();
+    QVariantMap quizHomeData();
     int availableQuizQuestionCount(const QString& type, const QString& groupSyncId = QString(), const QString& partOfSpeech = QString());
     bool canStartQuiz(const QString& type, const QString& groupSyncId = QString(), int questionCount = 10, const QString& partOfSpeech = QString());
     bool startQuiz(const QString& type, const QString& groupSyncId = QString(), int questionCount = 10, const QString& partOfSpeech = QString());
+    bool startDefaultQuiz(const QString& type);
+    bool clearReviewStats(const QString& wordSyncId);
     void resetQuiz();
 
     bool selectQuizType(const QString& type);

@@ -745,6 +745,13 @@ QVariantList DLAppStateManager::availableQuizModes()
     return modes;
 }
 
+QVariantMap DLAppStateManager::quizHomeData()
+{
+    const QVariantMap data = m_quizService->quizHomeData();
+    setLastError(m_quizService->lastError());
+    return data;
+}
+
 int DLAppStateManager::availableQuizQuestionCount(const QString& type, const QString& groupSyncId, const QString& partOfSpeech)
 {
     const int count = m_quizService->availableQuizQuestionCount(type, groupSyncId, partOfSpeech);
@@ -773,6 +780,30 @@ bool DLAppStateManager::startQuiz(const QString& type, const QString& groupSyncI
         navigateTo(m_quizService->activeQuizType() == QStringLiteral("article")
                        ? ArticleQuizSessionPage
                        : TranslationQuizSessionPage);
+    }
+    return success;
+}
+
+bool DLAppStateManager::startDefaultQuiz(const QString& type)
+{
+    const bool success = m_quizService->startDefaultQuiz(type);
+    setLastError(m_quizService->lastError());
+    if (success) {
+        emit quizStateChanged();
+        navigateTo(m_quizService->activeQuizType() == QStringLiteral("article")
+                       ? ArticleQuizSessionPage
+                       : TranslationQuizSessionPage);
+    }
+    return success;
+}
+
+bool DLAppStateManager::clearQuizScore(const QString& wordSyncId)
+{
+    const bool success = m_quizService->clearReviewStats(wordSyncId);
+    setLastError(m_quizService->lastError());
+    if (success) {
+        emit wordsChanged();
+        requestActiveSync();
     }
     return success;
 }

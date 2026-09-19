@@ -16,6 +16,7 @@ public:
     bool incrementWrongAnswer(const QString& wordSyncId);
     DLWordReviewStats fetchStats(const QString& wordSyncId);
     bool upsertStats(const DLWordReviewStats& stats);
+    bool resetStats(const QString& wordSyncId);
 
 private:
     bool incrementAnswer(const QString& wordSyncId, const QString& columnName);

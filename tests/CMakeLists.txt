@@ -5,6 +5,7 @@ set(DELEARNER_TESTS
     TestWordRepository
     TestReviewStatsRepository
     TestQuizRepository
+    TestQuizService
     TestSyncEventSerializer
     TestRemoteChangeReconciler
     TestSyncCoordinator

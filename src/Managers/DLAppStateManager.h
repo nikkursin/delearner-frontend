@@ -114,6 +114,7 @@ public:
     Q_INVOKABLE void openEditWord(const QString& syncId);
 
     Q_INVOKABLE QVariantList availableQuizModes();
+    Q_INVOKABLE QVariantMap quizHomeData();
     Q_INVOKABLE int availableQuizQuestionCount(const QString& type,
                                                const QString& groupSyncId = QString(),
                                                const QString& partOfSpeech = QString());
@@ -126,6 +127,8 @@ public:
                                const QString& groupSyncId = QString(),
                                int questionCount = 10,
                                const QString& partOfSpeech = QString());
+    Q_INVOKABLE bool startDefaultQuiz(const QString& type);
+    Q_INVOKABLE bool clearQuizScore(const QString& wordSyncId);
     Q_INVOKABLE QVariantMap currentQuizQuestion() const;
     Q_INVOKABLE QVariantMap submitQuizAnswer(const QString& answer);
     Q_INVOKABLE bool nextQuizQuestion();
