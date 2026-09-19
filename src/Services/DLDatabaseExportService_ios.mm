@@ -28,9 +28,9 @@ UIViewController* topViewController()
         }
     }
 
-    if (!window) {
-        window = UIApplication.sharedApplication.keyWindow;
-    }
+//    if (!window) {
+//        window = UIApplication.sharedApplication.keyWindow;
+//    }
 
     UIViewController* controller = window.rootViewController;
     while (controller.presentedViewController) {
