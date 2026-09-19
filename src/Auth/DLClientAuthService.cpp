@@ -195,7 +195,7 @@ void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& e
     if (reply->error() != QNetworkReply::NoError) {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         setLastError(status == 401 ? tr("Email or password is incorrect. Please try again.")
-                     : status == 409 ? tr("Could not create an account with this email. Try signing in.")
+                     : status == 409 ? tr("An account with this email already exists. Please sign in.")
                      : status == 400 ? tr("Check your email and password and try again.")
                      : tr("Could not sign in. Check your connection and try again."));
         emit authFailed(m_lastError);

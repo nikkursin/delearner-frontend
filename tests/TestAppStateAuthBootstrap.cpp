@@ -35,6 +35,7 @@ private slots:
     void unfinishedOnboardingReappears();
     void onboardingSaveFailureAllowsRetry();
     void priorSuccessfulAuthenticationOpensFreeCore();
+    void freshAuthenticatedInstallBootstrapsBeforeOpeningFreeCore_data();
     void freshAuthenticatedInstallBootstrapsBeforeOpeningFreeCore();
     void failedFreshBootstrapReturnsToRecoverableAuthenticationState();
     void firstSignInAdoptsPopulatedLocalVocabularyBeforePullingRemoteState();
@@ -358,8 +359,16 @@ void TestAppStateAuthBootstrap::priorSuccessfulAuthenticationOpensFreeCore()
     QVERIFY(QFile::exists(databasePath));
 }
 
+void TestAppStateAuthBootstrap::freshAuthenticatedInstallBootstrapsBeforeOpeningFreeCore_data()
+{
+    QTest::addColumn<bool>("registration");
+    QTest::newRow("register") << true;
+    QTest::newRow("sign-in") << false;
+}
+
 void TestAppStateAuthBootstrap::freshAuthenticatedInstallBootstrapsBeforeOpeningFreeCore()
 {
+    QFETCH(bool, registration);
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
     qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
@@ -373,13 +382,16 @@ void TestAppStateAuthBootstrap::freshAuthenticatedInstallBootstrapsBeforeOpening
     QVERIFY(manager.finishOnboarding());
     QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
 
-    manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
+    if (registration)
+        manager.registerAccount(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
+    else
+        manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
 
     QTRY_VERIFY(server.hasPendingConnections());
     std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
     const QByteArray authRequest = readHttpRequest(authSocket.get());
-    QVERIFY(authRequest.startsWith("POST /api/v1/auth/sign-in "));
-    writeJsonResponse(authSocket.get(), 200, QJsonObject{
+    QVERIFY(authRequest.startsWith(registration ? "POST /api/v1/auth/register " : "POST /api/v1/auth/sign-in "));
+    writeJsonResponse(authSocket.get(), registration ? 201 : 200, QJsonObject{
         { QStringLiteral("userId"), registeredSession().userId },
         { QStringLiteral("sessionToken"), QStringLiteral("fresh-token") },
         { QStringLiteral("tokenType"), QStringLiteral("Bearer") }
@@ -471,7 +483,7 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
     QTRY_COMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
     QCOMPARE(manager.authState(), QStringLiteral("authentication_required"));
     QVERIFY(!manager.authBusy());
-    QCOMPARE(manager.lastError(), QStringLiteral("Could not prepare your vocabulary. Check your connection and sign in to try again."));
+    QCOMPARE(manager.lastError(), QStringLiteral("Signed in, but could not prepare your vocabulary. Check your connection and sign in to try again."));
     QVERIFY(!QFile::exists(databasePath));
     QVERIFY(!QFile::exists(authPath));
 }
@@ -940,6 +952,9 @@ void TestAppStateAuthBootstrap::readableSignInFailure_data()
 {
     QTest::addColumn<int>("status");
     QTest::addColumn<QString>("message");
+    QTest::newRow("duplicate-email") << 409 << "An account with this email already exists. Please sign in.";
+    QTest::newRow("validation") << 400 << "Check your email and password and try again.";
+    QTest::newRow("database") << 500 << "Could not sign in. Check your connection and try again.";
     QTest::newRow("credentials") << 401 << "Email or password is incorrect. Please try again.";
     QTest::newRow("server") << 503 << "Could not sign in. Check your connection and try again.";
 }
@@ -955,7 +970,10 @@ void TestAppStateAuthBootstrap::readableSignInFailure()
     DLAppStateManager manager;
     manager.init(dir.filePath(QStringLiteral("delearner.sqlite")));
     QVERIFY(manager.finishOnboarding());
-    manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("password"));
+    if (status == 409 || status == 400 || status == 500)
+        manager.registerAccount(QStringLiteral("learner@example.com"), QStringLiteral("password"));
+    else
+        manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("password"));
     QVERIFY(manager.authBusy());
     QTRY_VERIFY(server.hasPendingConnections());
     std::unique_ptr<QTcpSocket> socket(server.nextPendingConnection());

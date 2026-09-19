@@ -899,7 +899,7 @@ bool DLAppStateManager::requestActiveSync()
 void DLAppStateManager::handleSyncFinished(bool success)
 {
     if (m_freshInstallBootstrapInProgress) {
-        const QString bootstrapError = tr("Could not prepare your vocabulary. Check your connection and sign in to try again.");
+        const QString bootstrapError = tr("Signed in, but could not prepare your vocabulary. Check your connection and sign in to try again.");
         m_freshInstallBootstrapInProgress = false;
         m_syncRequestedDuringCycle = false;
         if (success) {
