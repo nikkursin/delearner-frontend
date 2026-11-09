@@ -128,6 +128,7 @@ TestCase {
         verify(details.loaded)
         verify(findChild(details, "emptyGroupDetails").visible)
         verify(!findChild(details, "groupDetailsAddWord").enabled)
+        compare(findChild(details, "groupDetailsAddWord").text, "+")
 
         appStateManager.storedWords = [word("w1", ["1"])]
         appStateManager.wordsChanged()
@@ -164,8 +165,58 @@ TestCase {
         verify(row !== null)
         mouseDrag(row, row.width - 20, row.height / 2, -100, 0, Qt.LeftButton)
         tryVerify(function() { return row.swipe.position < 0 })
-        verify(findChild(details, "moveWord_w1") !== null)
-        verify(findChild(details, "removeWord_w1") !== null)
+        var moveAction = findChild(details, "moveWord_w1")
+        var removeAction = findChild(details, "removeWord_w1")
+        verify(moveAction.mapToItem(row, 0, 0).x >= row.width - moveAction.width - removeAction.width - 1)
+        verify(removeAction.mapToItem(row, removeAction.width, 0).x <= row.width + 1)
+    }
+    function test_groupDetailsVerticalDragDoesNotRevealActions() {
+        appStateManager.stored = [group("1", "Daily"), group("2", "Travel")]
+        appStateManager.storedWords = [word("w1", ["1"])]
+        var details = createTemporaryObject(detailsComponent, tests, {groupId: "1"})
+        var row = findChild(details, "groupWord_w1")
+
+        mouseDrag(row, row.width / 2, row.height - 8, 2, -56, Qt.LeftButton)
+
+        compare(row.swipe.position, 0)
+        compare(appStateManager.saved, [])
+    }
+    function test_groupDetailsMembershipActionsPreserveOtherGroups() {
+        appStateManager.stored = [group("1", "Daily"), group("2", "Travel"), group("3", "Home")]
+        appStateManager.storedWords = [word("w1", ["1", "2", "3"])]
+        var details = createTemporaryObject(detailsComponent, tests, {groupId: "1"})
+
+        details.requestRemove(appStateManager.storedWords[0])
+        details.confirmRemove()
+        compare(appStateManager.storedWords[0].group_ids, ["2", "3"])
+
+        details.undoRemove()
+        compare(appStateManager.storedWords[0].group_ids.sort(), ["1", "2", "3"])
+
+        details.requestMove(appStateManager.storedWords[0])
+        details.moveDestinationId = "2"
+        details.confirmMove()
+        compare(appStateManager.storedWords[0].group_ids.sort(), ["2", "3"])
+        compare(appStateManager.storedWords.length, 1)
+    }
+    function test_groupDetailsResponsiveHeaderAndRows_data() {
+        return [{tag: "small", size: 280}, {tag: "phone", size: 353}, {tag: "tablet", size: 640}]
+    }
+    function test_groupDetailsResponsiveHeaderAndRows(data) {
+        appStateManager.stored = [group("1", "A very long group name ".repeat(8)), group("2", "Travel")]
+        appStateManager.storedWords = [word("w1", ["1"])]
+        var details = createTemporaryObject(detailsComponent, tests, {
+            groupId: "1",
+            width: data.size,
+            horizontalOverflowPadding: 20
+        })
+        var shape = findChild(details, "groupDetailsHeaderShape")
+        var addButton = findChild(details, "groupDetailsAddWord")
+        var row = findChild(details, "groupWord_w1")
+
+        compare(shape.width, data.size + 40)
+        verify(addButton.mapToItem(details, addButton.width, 0).x <= details.width + 1)
+        compare(row.width, data.size)
     }
     function test_createValidationAndFailure() {
         var editor = createTemporaryObject(editorComponent, tests)

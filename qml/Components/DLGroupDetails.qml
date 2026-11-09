@@ -16,6 +16,7 @@ ColumnLayout {
     property string moveDestinationId: ""
     property string undoWordId: ""
     property string errorMessage: ""
+    property real horizontalOverflowPadding: 0
     property real safeBottomPadding: 0
 
     readonly property bool loaded: group.id !== undefined && String(group.id).length > 0
@@ -116,35 +117,74 @@ ColumnLayout {
         onTriggered: root.undoWordId = ""
     }
 
-    RowLayout {
+    Item {
+        id: header
         Layout.fillWidth: true
         Layout.preferredHeight: 54
 
+        Item {
+            id: headerShape
+            objectName: "groupDetailsHeaderShape"
+            x: -root.horizontalOverflowPadding
+            width: header.width + (2 * root.horizontalOverflowPadding)
+            height: header.height + 8
+            clip: true
+
+            Rectangle {
+                anchors.fill: parent
+                color: root.accent
+            }
+
+            Rectangle {
+                x: -height / 2
+                y: 0
+                width: headerShape.width * 0.57
+                height: headerShape.height + 28
+                radius: height / 2
+                color: "#f6f6f6"
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 14
+                color: "#f6f6f6"
+            }
+        }
+
         ToolButton {
             objectName: "groupDetailsBack"
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 48
+            height: 48
             text: "‹"
             font.pixelSize: 34
             Accessible.name: "Back to groups"
             onClicked: appStateManager.goGroupsPage()
             background: Item {}
         }
-        Item { Layout.fillWidth: true }
+
         Button {
             id: pendingAddWord
             objectName: "groupDetailsAddWord"
+            anchors.right: parent.right
+            anchors.top: parent.top
+            width: 98
+            height: 42
             visible: root.loaded
             enabled: false
-            text: "+  Add Word"
+            text: "+"
             Accessible.description: "Add Word destination is pending approved design."
             contentItem: Text {
                 text: pendingAddWord.text
-                color: "#555555"
+                color: "#222222"
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
+                font.pixelSize: 24
             }
-            background: Rectangle { radius: 22; color: "#ededed" }
+            background: Rectangle { radius: 21; color: "#f7f7f7" }
         }
     }
 
@@ -264,6 +304,7 @@ ColumnLayout {
                 onClicked: appStateManager.openWordDetails(modelData.id)
 
                 swipe.right: Row {
+                    anchors.right: parent.right
                     width: 116
                     height: wordRow.height
 

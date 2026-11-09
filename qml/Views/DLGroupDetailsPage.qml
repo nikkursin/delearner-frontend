@@ -15,6 +15,7 @@ DLAppPage {
     DLGroupDetails {
         id: details
         Layout.fillWidth: true
+        horizontalOverflowPadding: root.pagePadding
         safeBottomPadding: root.safeAreaBottom
     }
 }
