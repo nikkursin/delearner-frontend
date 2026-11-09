@@ -27,7 +27,8 @@ endforeach()
 foreach(required_navigation_snippet
         "Canvas {"
         "context.bezierCurveTo"
-        "implicitHeight: 92 + Math.max(0, bottomInset)"
+        "navigationBodyHeight: centerButtonDiameter"
+        "implicitHeight: shelfTop + navigationBodyHeight + Math.max(0, bottomInset)"
         "navigationContentWidth: Math.min(width, 720)"
         "destinationRequested(\"add\")"
         "root.activeTab === destination"

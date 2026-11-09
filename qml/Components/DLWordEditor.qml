@@ -422,26 +422,92 @@ ColumnLayout {
 
         FieldBlock {
             label: "Group"
+
             Button {
+                id: groupSelectorButton
+
+                objectName: "groupSelectorButton"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(48, groupLabels.implicitHeight + 20)
+                Layout.preferredHeight: Math.max(52, groupLabels.implicitHeight + 20)
+                leftPadding: 16
+                rightPadding: 16
+                topPadding: 10
+                bottomPadding: 10
                 onClicked: groupSelector.openSelection(root.selectedGroupIds)
                 background: FieldBackground {}
-                contentItem: Flow {
-                    id: groupLabels
-                    spacing: 6
-                    Text { visible: root.selectedGroupIds.length === 0; text: "No Group  ⌄"; color: root.textMuted }
-                    Repeater {
-                        model: root.selectedGroupIds
-                        delegate: Button {
-                            required property string modelData
-                            text: root.groupName(modelData) + " ×"
-                            width: Math.min(implicitWidth, groupLabels.width)
-                            onClicked: root.selectedGroupIds = root.selectedGroupIds.filter(id => id !== modelData)
-                            background: Rectangle { radius: 12; color: "#f6f6f6" }
+
+                contentItem: Item {
+                    implicitHeight: Math.max(groupLabels.implicitHeight, groupSelectorChevron.implicitHeight)
+
+                    Flow {
+                        id: groupLabels
+
+                        anchors {
+                            left: parent.left
+                            right: groupSelectorChevron.left
+                            verticalCenter: parent.verticalCenter
+                            rightMargin: 10
+                        }
+                        spacing: 6
+
+                        Text {
+                            id: groupPlaceholder
+
+                            objectName: "groupPlaceholder"
+                            visible: root.selectedGroupIds.length === 0
+                            text: "No Group"
+                            color: root.textMuted
+                            font.pixelSize: 15
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        Repeater {
+                            model: root.selectedGroupIds
+
+                            delegate: Button {
+                                required property string modelData
+
+                                text: root.groupName(modelData) + " ×"
+                                width: Math.min(implicitWidth, groupLabels.width)
+                                onClicked: root.selectedGroupIds = root.selectedGroupIds.filter(id => id !== modelData)
+                                background: Rectangle { radius: 12; color: "#f6f6f6" }
+                            }
                         }
                     }
-                    Text { visible: root.selectedGroupIds.length > 0; text: "⌄" }
+
+                    Item {
+                        id: groupSelectorChevron
+
+                        objectName: "groupSelectorChevron"
+                        anchors {
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                        }
+                        implicitWidth: 16
+                        implicitHeight: 16
+                        width: implicitWidth
+                        height: implicitHeight
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            anchors.horizontalCenterOffset: -2.5
+                            width: 7
+                            height: 1.5
+                            radius: 0.75
+                            rotation: 45
+                            color: root.textMuted
+                        }
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            anchors.horizontalCenterOffset: 2.5
+                            width: 7
+                            height: 1.5
+                            radius: 0.75
+                            rotation: -45
+                            color: root.textMuted
+                        }
+                    }
                 }
             }
         }

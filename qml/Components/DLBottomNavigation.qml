@@ -12,6 +12,7 @@ Item {
 
     readonly property real shelfTop: 26
     readonly property real centerButtonDiameter: 58
+    readonly property real navigationBodyHeight: centerButtonDiameter
     readonly property real centerClearance: centerButtonDiameter + 36
     readonly property real navigationContentWidth: Math.min(width, 720)
     readonly property real sideRegionWidth: Math.max(0, (navigationContentWidth - centerClearance) / 2)
@@ -22,7 +23,7 @@ Item {
 
     signal destinationRequested(string destination)
 
-    implicitHeight: 92 + Math.max(0, bottomInset)
+    implicitHeight: shelfTop + navigationBodyHeight + Math.max(0, bottomInset)
 
     Canvas {
         id: shelf
@@ -110,7 +111,7 @@ Item {
             bottomMargin: root.bottomInset
         }
         width: root.sideRegionWidth
-        height: root.implicitHeight - root.shelfTop - root.bottomInset
+        height: root.navigationBodyHeight
         spacing: 0
 
         NavigationItem {
@@ -134,7 +135,7 @@ Item {
             bottomMargin: root.bottomInset
         }
         width: root.sideRegionWidth
-        height: root.implicitHeight - root.shelfTop - root.bottomInset
+        height: root.navigationBodyHeight
         spacing: 0
 
         NavigationItem {

@@ -86,6 +86,21 @@ TestCase {
         popup.toggle("1")
         compare(popup.draftIds, [])
     }
+    function test_groupSelectorAlignment() {
+        var page = createTemporaryObject(editor, tests)
+        var button = field(page, "groupSelectorButton")
+        var placeholder = field(page, "groupPlaceholder")
+        var chevron = field(page, "groupSelectorChevron")
+        wait(50)
+        compare(button.height, 52)
+        verify(chevron.x > placeholder.x + placeholder.width)
+        fuzzyCompare(placeholder.mapToItem(button, 0, placeholder.height / 2).y,
+                     button.height / 2, 1)
+        fuzzyCompare(chevron.mapToItem(button, 0, chevron.height / 2).y,
+                     button.height / 2, 1)
+        fuzzyCompare(chevron.mapToItem(button, chevron.width, 0).x,
+                     button.width - button.rightPadding, 1)
+    }
     function test_conditionalFields() {
         var page = createTemporaryObject(editor, tests)
         verify(page !== null)
