@@ -109,6 +109,43 @@ TestCase {
         compare(list.filteredWords.length, 4)
     }
 
+    function test_filterChipsStayCenteredAndReachBothScrollEdges_data() {
+        return [
+            { tag: "small", size: 280 },
+            { tag: "phone", size: 353 },
+            { tag: "tablet", size: 640 }
+        ]
+    }
+
+    function test_filterChipsStayCenteredAndReachBothScrollEdges(data) {
+        appStateManager.storedWords = [word("1", "gehen", "to go", "verb", [])]
+        var list = createTemporaryObject(listComponent, tests, { width: data.size })
+        tryCompare(list, "loading", false)
+
+        var filters = findChild(list, "wordFilters")
+        var firstChip = findChild(list, "wordFilter_noun")
+        var firstContent = findChild(list, "wordFilterContent_noun")
+        var lastChip = findChild(list, "wordFilter_phrase")
+        verify(filters !== null)
+        verify(firstChip !== null)
+        verify(firstContent !== null)
+        verify(lastChip !== null)
+
+        compare(Math.round(firstContent.mapToItem(firstChip, firstContent.width / 2, 0).x),
+                Math.round(firstChip.width / 2))
+        compare(filters.contentX, 0)
+        verify(firstChip.mapToItem(filters, 0, 0).x >= -1)
+
+        if (filters.contentWidth > filters.width) {
+            filters.contentX = filters.contentWidth - filters.width
+            tryCompare(filters, "moving", false)
+            verify(lastChip.mapToItem(filters, lastChip.width, 0).x <= filters.width + 1)
+            verify(lastChip.mapToItem(filters, lastChip.width, 0).x >= filters.width - 1)
+        } else {
+            verify(lastChip.mapToItem(filters, lastChip.width, 0).x <= filters.width + 1)
+        }
+    }
+
     function test_sortMultiGroupMetadataAndNavigation() {
         appStateManager.storedGroups = [
             { id: "g1", name: "Home" },
@@ -141,7 +178,10 @@ TestCase {
         var row = findChild(list, "wordRow_1")
         mouseDrag(row, row.width - 20, row.height / 2, -90, 0, Qt.LeftButton)
         tryVerify(function() { return row.swipe.position < 0 })
-        mouseClick(findChild(list, "deleteWord_1"))
+        var deleteAction = findChild(list, "deleteWord_1")
+        verify(deleteAction.mapToItem(row, 0, 0).x >= row.width - deleteAction.width - 1)
+        verify(deleteAction.mapToItem(row, deleteAction.width, 0).x <= row.width + 1)
+        mouseClick(deleteAction)
         tryCompare(findChild(list, "deleteWordDialog"), "opened", true)
 
         appStateManager.deleteSucceeds = false
@@ -157,6 +197,18 @@ TestCase {
         compare(appStateManager.deleted, ["1", "1"])
         tryCompare(list, "loading", false)
         verify(findChild(list, "emptyWords").visible)
+    }
+
+    function test_verticalDragDoesNotRevealDelete() {
+        appStateManager.storedWords = [word("1", "gehen", "to go", "verb", [])]
+        var list = createTemporaryObject(listComponent, tests)
+        tryCompare(list, "loading", false)
+        var row = findChild(list, "wordRow_1")
+
+        mouseDrag(row, row.width / 2, row.height - 8, 2, -56, Qt.LeftButton)
+
+        compare(row.swipe.position, 0)
+        compare(appStateManager.deleted.length, 0)
     }
 
     function test_responsiveRows_data() {

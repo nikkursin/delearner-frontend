@@ -335,8 +335,11 @@ ColumnLayout {
     }
 
     Flickable {
+        id: filterFlickable
+        objectName: "wordFilters"
         visible: !root.loading && root.loaded && root.words.length > 0
         Layout.fillWidth: true
+        Layout.alignment: Qt.AlignLeft
         Layout.preferredHeight: 42
         clip: true
         contentWidth: filterRow.implicitWidth
@@ -362,10 +365,18 @@ ColumnLayout {
                     checked: selected
                     Accessible.name: "Filter by " + modelData.label
                     onClicked: root.togglePartOfSpeech(modelData.value)
-                    contentItem: Row {
-                        spacing: 6
-                        Label { anchors.verticalCenter: parent.verticalCenter; text: filterChip.text; color: root.textMain; font.pixelSize: 12 }
-                        Label { anchors.verticalCenter: parent.verticalCenter; text: filterChip.selected ? "✓" : ""; color: root.textMuted; font.pixelSize: 14 }
+                    contentItem: Item {
+                        implicitWidth: filterContent.implicitWidth
+                        implicitHeight: filterContent.implicitHeight
+
+                        Row {
+                            id: filterContent
+                            objectName: "wordFilterContent_" + filterChip.modelData.value
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Label { anchors.verticalCenter: parent.verticalCenter; text: filterChip.text; color: root.textMain; font.pixelSize: 12 }
+                            Label { anchors.verticalCenter: parent.verticalCenter; text: filterChip.selected ? "✓" : ""; color: root.textMuted; font.pixelSize: 14 }
+                        }
                     }
                     background: Rectangle { radius: 20; color: filterChip.selected ? root.selectedSurface : root.mutedSurface }
                 }
@@ -401,6 +412,7 @@ ColumnLayout {
                 swipe.right: Button {
                     id: deleteAction
                     objectName: "deleteWord_" + wordRow.modelData.id
+                    anchors.right: parent.right
                     width: 64
                     height: wordRow.height
                     text: "⌫"
