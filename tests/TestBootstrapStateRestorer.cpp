@@ -25,6 +25,7 @@ private slots:
     void restoresBootstrapStateForFreeCoreRepositories();
     void restoreThenDownloadedCatchUpAppliesPostBootstrapMutationBeforeReady();
     void preservesAndReplaysPendingOutboxWhenReplacingState();
+    void rejectsMalformedBootstrapWithoutReplacingLocalState();
 
 private:
     QVariantMap bootstrapResponse(qint64 serverSequence) const;
@@ -301,6 +302,34 @@ void TestBootstrapStateRestorer::preservesAndReplaysPendingOutboxWhenReplacingSt
     QCOMPARE(replayedWord.value(QStringLiteral("native_translation")).toString(), QStringLiteral("go"));
     QCOMPARE(DLDatabaseManager::instance().fetchGroupById(kGroupId).value(QStringLiteral("name")).toString(),
              QStringLiteral("Travel"));
+}
+
+void TestBootstrapStateRestorer::rejectsMalformedBootstrapWithoutReplacingLocalState()
+{
+    DLWordGroup localGroup;
+    localGroup.name = QStringLiteral("Pending local group");
+    const QString localGroupId = DLGroupRepository(DLDatabaseManager::instance()).insertGroup(localGroup);
+    QVERIFY(!localGroupId.isEmpty());
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;")), 1);
+
+    DLBootstrapStateRestorer restorer(DLDatabaseManager::instance());
+    QString error;
+    QVERIFY(!restorer.restoreFromJson(QByteArrayLiteral("{not-json"), &error));
+    QVERIFY(error.startsWith(QStringLiteral("Invalid bootstrap response JSON:")));
+    QCOMPARE(DLDatabaseManager::instance().fetchGroupById(localGroupId).value(QStringLiteral("name")).toString(),
+             localGroup.name);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;")), 1);
+    QCOMPARE(DLDatabaseManager::instance().remoteCursor(), qint64(0));
+
+    QVariantMap invalidState = bootstrapResponse(77);
+    invalidState.insert(QStringLiteral("state"), QStringLiteral("not-an-object"));
+    error.clear();
+    QVERIFY(!restorer.restoreFromResponse(invalidState, &error));
+    QCOMPARE(error, QStringLiteral("Bootstrap response state must be an object."));
+    QCOMPARE(DLDatabaseManager::instance().fetchGroupById(localGroupId).value(QStringLiteral("name")).toString(),
+             localGroup.name);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;")), 1);
+    QCOMPARE(DLDatabaseManager::instance().remoteCursor(), qint64(0));
 }
 
 QTEST_MAIN(TestBootstrapStateRestorer)
