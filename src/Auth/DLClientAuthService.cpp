@@ -12,6 +12,8 @@
 #include <QUuid>
 #include <utility>
 
+#include "Logging/DLLogging.h"
+
 namespace {
 QUrl resolvedUrl(QUrl baseUrl, const QString& path)
 {
@@ -35,6 +37,9 @@ DLClientAuthService::DLClientAuthService(QString storagePath, QUrl apiBaseUrl, Q
     , m_apiBaseUrl(std::move(apiBaseUrl))
     , m_network(std::make_unique<QNetworkAccessManager>())
 {
+    qCInfo(dlAuth).noquote() << "auth_service_initialized"
+                             << "api_origin=" + DLDiagnostics::sanitizedApiOrigin(m_apiBaseUrl)
+                             << "saved_session=" + QString::number(m_store.load().has_value());
 }
 
 DLClientAuthService::~DLClientAuthService() = default;
@@ -92,6 +97,31 @@ QString DLClientAuthService::deviceId() const
 {
     const std::optional<DLAuthSession> session = currentSession();
     return session.has_value() ? session->deviceId : QString();
+}
+
+int DLClientAuthService::lastHttpStatus() const
+{
+    return m_lastHttpStatus;
+}
+
+int DLClientAuthService::lastNetworkError() const
+{
+    return m_lastNetworkError;
+}
+
+QString DLClientAuthService::lastBackendErrorCode() const
+{
+    return m_lastBackendErrorCode;
+}
+
+QString DLClientAuthService::lastRequestId() const
+{
+    return m_lastRequestId;
+}
+
+QString DLClientAuthService::lastTechnicalError() const
+{
+    return m_lastTechnicalError;
 }
 
 bool DLClientAuthService::hasPriorSuccessfulAuthentication() const
@@ -166,9 +196,16 @@ void DLClientAuthService::recordOnlineSessionRejected()
 
 void DLClientAuthService::submitEmailPassword(const QString& path, const QString& email, const QString& password)
 {
+    const QString operation = path.endsWith(QStringLiteral("register"))
+        ? QStringLiteral("register") : QStringLiteral("sign_in");
+    resetNetworkDiagnostics();
     const QString trimmedEmail = email.trimmed();
     if (trimmedEmail.isEmpty() || password.isEmpty()) {
         setLastError(QStringLiteral("Email and password are required."));
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure"
+                                    << "operation=" + operation
+                                    << "phase=input_validation"
+                                    << "code=missing_credentials";
         emit authFailed(m_lastError);
         return;
     }
@@ -179,33 +216,66 @@ void DLClientAuthService::submitEmailPassword(const QString& path, const QString
 
     QNetworkRequest request(resolvedUrl(m_apiBaseUrl, path));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    const QString requestId = DLDiagnostics::attachRequestId(&request);
+
+    qCInfo(dlAuth).noquote() << "auth_started"
+                             << "operation=" + operation
+                             << "request_id=" + requestId;
+    qCInfo(dlNetwork).noquote() << "http_request_started"
+                                << "method=POST"
+                                << "route=" + path
+                                << "request_id=" + requestId;
 
     QNetworkReply* reply = m_network->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, trimmedEmail]() {
-        handleAuthReply(reply, trimmedEmail);
+    DLDiagnostics::markRequestStarted(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, trimmedEmail, operation]() {
+        handleAuthReply(reply, trimmedEmail, operation);
     });
 }
 
-void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& email)
+void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& email, const QString& operation)
 {
     const std::unique_ptr<QNetworkReply, void (*)(QNetworkReply*)> replyGuard(
         reply,
         [](QNetworkReply* guardedReply) { guardedReply->deleteLater(); });
 
+    const QByteArray responseBody = reply->readAll();
+    captureNetworkDiagnostics(reply, responseBody);
+    qCInfo(dlNetwork).noquote() << "http_request_finished"
+                                << "method=POST"
+                                << "phase=authentication"
+                                << "request_id=" + m_lastRequestId
+                                << "status=" + QString::number(m_lastHttpStatus)
+                                << "network_error=" + QString::number(m_lastNetworkError)
+                                << "backend_code=" + (m_lastBackendErrorCode.isEmpty() ? QStringLiteral("none") : m_lastBackendErrorCode)
+                                << "duration_ms=" + QString::number(DLDiagnostics::requestDurationMs(reply));
+
     if (reply->error() != QNetworkReply::NoError) {
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        setLastError(status == 401 ? tr("Email or password is incorrect. Please try again.")
-                     : status == 409 ? tr("An account with this email already exists. Please sign in.")
-                     : status == 400 ? tr("Check your email and password and try again.")
+        setLastError(m_lastHttpStatus == 401 ? tr("Email or password is incorrect. Please try again.")
+                     : m_lastHttpStatus == 409 ? tr("An account with this email already exists. Please sign in.")
+                     : m_lastHttpStatus == 400 ? tr("Check your email and password and try again.")
                      : tr("Could not sign in. Check your connection and try again."));
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure"
+                                    << "operation=" + operation
+                                    << "phase=authentication"
+                                    << "request_id=" + m_lastRequestId
+                                    << "status=" + QString::number(m_lastHttpStatus)
+                                    << "network_error=" + QString::number(m_lastNetworkError)
+                                    << "backend_code=" + (m_lastBackendErrorCode.isEmpty() ? QStringLiteral("none") : m_lastBackendErrorCode)
+                                    << "technical_error=" + m_lastTechnicalError;
         emit authFailed(m_lastError);
         return;
     }
 
     QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(reply->readAll(), &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(responseBody, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         setLastError(tr("Could not sign in. Please try again."));
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure"
+                                    << "operation=" + operation
+                                    << "phase=response_validation"
+                                    << "request_id=" + m_lastRequestId
+                                    << "code=invalid_json";
         emit authFailed(m_lastError);
         return;
     }
@@ -221,10 +291,21 @@ void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& e
 
     if (!session.hasSessionCredentials()) {
         setLastError(tr("Could not sign in. Please try again."));
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure"
+                                    << "operation=" + operation
+                                    << "phase=response_validation"
+                                    << "request_id=" + m_lastRequestId
+                                    << "has_user_id=" + QString::number(!session.userId.isEmpty())
+                                    << "has_token=" + QString::number(!session.sessionToken.isEmpty())
+                                    << "code=missing_session_fields";
         emit authFailed(m_lastError);
         return;
     }
 
+    qCInfo(dlAuth).noquote() << "auth_response_validated"
+                             << "operation=" + operation
+                             << "request_id=" + m_lastRequestId
+                             << "has_user_id=1 has_token=1";
     registerAuthenticatedDevice(session);
 }
 
@@ -233,9 +314,15 @@ void DLClientAuthService::registerAuthenticatedDevice(const DLAuthSession& sessi
     const QString deviceId = m_deviceIdentityStore.deviceId();
     if (deviceId.isEmpty()) {
         setLastError(m_deviceIdentityStore.lastError());
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure"
+                                    << "phase=device_identity"
+                                    << "code=device_identity_unavailable"
+                                    << "technical_error=" + m_lastError;
         emit authFailed(m_lastError);
         return;
     }
+
+    qCInfo(dlAuth) << "device_identity_ready" << "created_or_loaded=1";
 
     QJsonObject body;
     body.insert(QStringLiteral("deviceId"), deviceId);
@@ -244,8 +331,16 @@ void DLClientAuthService::registerAuthenticatedDevice(const DLAuthSession& sessi
     QNetworkRequest request(resolvedUrl(m_apiBaseUrl, QStringLiteral("/api/v1/devices/register")));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Authorization", session.authorizationHeader().toUtf8());
+    const QString requestId = DLDiagnostics::attachRequestId(&request);
+
+    qCInfo(dlAuth).noquote() << "device_registration_started"
+                             << "request_id=" + requestId;
+    qCInfo(dlNetwork).noquote() << "http_request_started"
+                                << "method=POST route=/api/v1/devices/register"
+                                << "request_id=" + requestId;
 
     QNetworkReply* reply = m_network->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    DLDiagnostics::markRequestStarted(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, session]() {
         handleDeviceRegistrationReply(reply, session);
     });
@@ -257,16 +352,36 @@ void DLClientAuthService::handleDeviceRegistrationReply(QNetworkReply* reply, DL
         reply,
         [](QNetworkReply* guardedReply) { guardedReply->deleteLater(); });
 
+    const QByteArray responseBody = reply->readAll();
+    captureNetworkDiagnostics(reply, responseBody);
+    qCInfo(dlNetwork).noquote() << "http_request_finished"
+                                << "method=POST phase=device_registration"
+                                << "request_id=" + m_lastRequestId
+                                << "status=" + QString::number(m_lastHttpStatus)
+                                << "network_error=" + QString::number(m_lastNetworkError)
+                                << "backend_code=" + (m_lastBackendErrorCode.isEmpty() ? QStringLiteral("none") : m_lastBackendErrorCode)
+                                << "duration_ms=" + QString::number(DLDiagnostics::requestDurationMs(reply));
+
     if (reply->error() != QNetworkReply::NoError) {
         setLastError(tr("Could not authorize this device. Please try signing in again."));
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure"
+                                    << "phase=device_registration"
+                                    << "request_id=" + m_lastRequestId
+                                    << "status=" + QString::number(m_lastHttpStatus)
+                                    << "network_error=" + QString::number(m_lastNetworkError)
+                                    << "backend_code=" + (m_lastBackendErrorCode.isEmpty() ? QStringLiteral("none") : m_lastBackendErrorCode)
+                                    << "technical_error=" + m_lastTechnicalError;
         emit authFailed(m_lastError);
         return;
     }
 
     QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(reply->readAll(), &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(responseBody, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         setLastError(tr("Could not authorize this device. Please try signing in again."));
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure phase=device_response_validation"
+                                    << "request_id=" + m_lastRequestId
+                                    << "code=invalid_json";
         emit authFailed(m_lastError);
         return;
     }
@@ -275,6 +390,9 @@ void DLClientAuthService::handleDeviceRegistrationReply(QNetworkReply* reply, DL
     const QString registeredDeviceId = normalizedUuid(object.value(QStringLiteral("deviceId")).toString());
     if (registeredDeviceId.isEmpty()) {
         setLastError(tr("Could not authorize this device. Please try signing in again."));
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure phase=device_response_validation"
+                                    << "request_id=" + m_lastRequestId
+                                    << "code=invalid_device_id";
         emit authFailed(m_lastError);
         return;
     }
@@ -284,11 +402,19 @@ void DLClientAuthService::handleDeviceRegistrationReply(QNetworkReply* reply, DL
 
     if (!m_store.saveSuccessfulSession(session)) {
         setLastError(m_store.lastError());
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure phase=session_persistence"
+                                    << "request_id=" + m_lastRequestId
+                                    << "code=session_save_failed"
+                                    << "technical_error=" + m_lastError;
         emit authFailed(m_lastError);
         return;
     }
 
     setLastError(QString());
+    qCInfo(dlAuth).noquote() << "auth_terminal_success"
+                             << "phase=session_persistence"
+                             << "request_id=" + m_lastRequestId
+                             << "session_saved=1 device_registered=1";
     emit authSucceeded();
 }
 
@@ -306,4 +432,22 @@ std::optional<DLAuthSession> DLClientAuthService::currentSession() const
 void DLClientAuthService::setLastError(const QString& error)
 {
     m_lastError = error;
+}
+
+void DLClientAuthService::resetNetworkDiagnostics()
+{
+    m_lastHttpStatus = 0;
+    m_lastNetworkError = 0;
+    m_lastBackendErrorCode.clear();
+    m_lastRequestId.clear();
+    m_lastTechnicalError.clear();
+}
+
+void DLClientAuthService::captureNetworkDiagnostics(QNetworkReply* reply, const QByteArray& body)
+{
+    m_lastHttpStatus = reply ? reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() : 0;
+    m_lastNetworkError = reply ? static_cast<int>(reply->error()) : 0;
+    m_lastBackendErrorCode = DLDiagnostics::backendErrorCode(body);
+    m_lastRequestId = DLDiagnostics::requestId(reply);
+    m_lastTechnicalError = reply ? reply->errorString() : QStringLiteral("Network reply was unavailable.");
 }

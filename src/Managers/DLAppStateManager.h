@@ -181,7 +181,7 @@ private:
     void enterFreeCoreAfterAuthenticatedStartup(bool requestInitialSync);
     bool startFreshInstallBootstrap();
     void discardFailedFreshInstallBootstrap();
-    bool requestActiveSync();
+    bool requestActiveSync(const QString& reason = QStringLiteral("local_change"));
     void handleSyncFinished(bool success);
     QString localPathFromUrlOrPath(const QString& value) const;
 

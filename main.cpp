@@ -12,12 +12,14 @@
 #include <QTimer>
 
 #include "Managers/DLAppStateManager.h"
+#include "Logging/DLLogging.h"
 
 // Uncomment this line to add Felgo Hot Reload and use hot reloading with your custom C++ code
 //#include <FelgoHotReload>
 
 int main(int argc, char *argv[])
 {
+    DLDiagnostics::configureMessagePattern();
     QApplication app(argc, argv);
 
     FelgoApplication felgo;

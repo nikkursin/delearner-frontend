@@ -10,6 +10,7 @@
 #include <QVariantMap>
 
 #include "Managers/DLDatabaseManager.h"
+#include "Logging/DLLogging.h"
 #include "Sync/DLBootstrapStateRestorer.h"
 #include "Sync/DLRemoteChangeReconciler.h"
 #include "Sync/DLSyncRequestBuilder.h"
@@ -28,17 +29,9 @@ QString networkReplyError(QNetworkReply* reply, const QByteArray& body, const QS
         return fallback;
     }
 
-    const QJsonDocument document = QJsonDocument::fromJson(body);
-    if (document.isObject()) {
-        const QJsonObject object = document.object();
-        const QString message = object.value(QStringLiteral("message")).toString();
-        if (!message.isEmpty()) {
-            return message;
-        }
-        const QString error = object.value(QStringLiteral("error")).toString();
-        if (!error.isEmpty()) {
-            return error;
-        }
+    const QString backendCode = DLDiagnostics::backendErrorCode(body);
+    if (!backendCode.isEmpty()) {
+        return QStringLiteral("Backend error: %1").arg(backendCode);
     }
 
     const QString replyError = reply->errorString();
@@ -173,6 +166,29 @@ QByteArray compactJson(const QJsonValue& value)
     }
     return {};
 }
+
+void logRequestStarted(const char* method, const QString& phase, const QNetworkRequest& request)
+{
+    qCInfo(dlNetwork).noquote() << "http_request_started"
+                                << QStringLiteral("method=%1").arg(QString::fromLatin1(method))
+                                << "route=" + request.url().path()
+                                << "phase=" + phase
+                                << "request_id=" + DLDiagnostics::requestId(request);
+}
+
+void logRequestFinished(const QString& phase, QNetworkReply* reply, const QByteArray& body)
+{
+    const int status = reply ? reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() : 0;
+    const int networkError = reply ? static_cast<int>(reply->error()) : 0;
+    const QString backendCode = DLDiagnostics::backendErrorCode(body);
+    qCInfo(dlNetwork).noquote() << "http_request_finished"
+                                << "phase=" + phase
+                                << "request_id=" + DLDiagnostics::requestId(reply)
+                                << "status=" + QString::number(status)
+                                << "network_error=" + QString::number(networkError)
+                                << "backend_code=" + (backendCode.isEmpty() ? QStringLiteral("none") : backendCode)
+                                << "duration_ms=" + QString::number(DLDiagnostics::requestDurationMs(reply));
+}
 }
 
 DLSyncCoordinator::DLSyncCoordinator(DLDatabaseManager& database,
@@ -216,10 +232,12 @@ bool DLSyncCoordinator::startSync(const DLAuthSession& session)
 {
     if (m_syncInProgress) {
         setLastError(QStringLiteral("Sync is already in progress."));
+        qCWarning(dlSync) << "sync_cycle_rejected" << "code=already_in_progress";
         return false;
     }
     if (!m_network) {
         setLastError(QStringLiteral("Sync coordinator requires a network access manager."));
+        qCCritical(dlSync) << "sync_cycle_rejected" << "code=network_manager_unavailable";
         return false;
     }
 
@@ -227,6 +245,9 @@ bool DLSyncCoordinator::startSync(const DLAuthSession& session)
     const QNetworkRequest request = DLSyncRequestBuilder::jsonRequest(m_apiBaseUrl, QStringLiteral("/events"), session, &error);
     if (!error.isEmpty() || !request.url().isValid()) {
         setLastError(error.isEmpty() ? QStringLiteral("Sync coordinator could not build an authenticated request.") : error);
+        qCWarning(dlSync).noquote() << "sync_cycle_rejected"
+                                    << "code=request_validation_failed"
+                                    << "technical_error=" + m_lastError;
         return false;
     }
 
@@ -236,6 +257,8 @@ bool DLSyncCoordinator::startSync(const DLAuthSession& session)
     m_replayPendingEventsAfterBootstrap = false;
     setLastError(QString());
     setSyncInProgress(true);
+    m_phase = QStringLiteral("outbox");
+    qCInfo(dlSync) << "sync_cycle_started" << "mode=incremental";
     emit syncStarted();
     pushPendingOutboxEvents();
     return true;
@@ -245,10 +268,12 @@ bool DLSyncCoordinator::startBootstrapThenSync(const DLAuthSession& session)
 {
     if (m_syncInProgress) {
         setLastError(QStringLiteral("Sync is already in progress."));
+        qCWarning(dlSync) << "bootstrap_cycle_rejected" << "code=already_in_progress";
         return false;
     }
     if (!m_network) {
         setLastError(QStringLiteral("Sync coordinator requires a network access manager."));
+        qCCritical(dlSync) << "bootstrap_cycle_rejected" << "code=network_manager_unavailable";
         return false;
     }
 
@@ -256,6 +281,9 @@ bool DLSyncCoordinator::startBootstrapThenSync(const DLAuthSession& session)
     const QNetworkRequest request = DLSyncRequestBuilder::jsonRequest(m_apiBaseUrl, QStringLiteral("/bootstrap"), session, &error);
     if (!error.isEmpty() || !request.url().isValid()) {
         setLastError(error.isEmpty() ? QStringLiteral("Sync coordinator could not build an authenticated bootstrap request.") : error);
+        qCWarning(dlSync).noquote() << "bootstrap_cycle_rejected"
+                                    << "code=request_validation_failed"
+                                    << "technical_error=" + m_lastError;
         return false;
     }
 
@@ -265,9 +293,16 @@ bool DLSyncCoordinator::startBootstrapThenSync(const DLAuthSession& session)
     m_replayPendingEventsAfterBootstrap = false;
     setLastError(QString());
     setSyncInProgress(true);
+    m_phase = QStringLiteral("bootstrap");
+    qCInfo(dlSync) << "sync_cycle_started" << "mode=bootstrap_then_sync";
     emit syncStarted();
 
+    qCInfo(dlSync).noquote() << "bootstrap_started"
+                             << "replay_pending_after_restore=0"
+                             << "request_id=" + DLDiagnostics::requestId(request);
+    logRequestStarted("GET", m_phase, request);
     QNetworkReply* reply = m_network->get(request);
+    DLDiagnostics::markRequestStarted(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         handleBootstrapReply(reply);
     });
@@ -302,6 +337,15 @@ void DLSyncCoordinator::finishSync(bool success, const QString& error, const QSt
     }
     setLastError(success ? QString() : error);
     setSyncInProgress(false);
+    if (success) {
+        qCInfo(dlSync).noquote() << "sync_cycle_terminal_success"
+                                 << "phase=" + m_phase;
+    } else {
+        qCWarning(dlSync).noquote() << "sync_cycle_terminal_failure"
+                                    << "phase=" + m_phase
+                                    << "code=operation_failed"
+                                    << "technical_error=" + error;
+    }
     emit syncFinished(success);
 }
 
@@ -341,10 +385,15 @@ void DLSyncCoordinator::pushPendingOutboxEvents(bool includeDeferredEvents)
     const QVariantList rows = m_database.selectRows(pendingQuery, queryArguments);
 
     if (!m_database.lastError().isEmpty()) {
+        m_phase = QStringLiteral("outbox_query");
         finishSync(false, m_database.lastError());
         return;
     }
+    qCInfo(dlSync).noquote() << "outbox_inspected"
+                             << "pending_count=" + QString::number(rows.size())
+                             << "include_deferred=" + QString::number(includeDeferredEvents);
     if (rows.isEmpty()) {
+        qCDebug(dlSync) << "upload_skipped" << "reason=no_pending_events";
         pullRemoteChanges();
         return;
     }
@@ -355,6 +404,7 @@ void DLSyncCoordinator::pushPendingOutboxEvents(bool includeDeferredEvents)
         const QVariantMap row = rowValue.toMap();
         QString error;
         if (!appendBackendUploadEvent(row.value(QStringLiteral("envelope_json")).toString(), &events, &eventIds, &error)) {
+            m_phase = QStringLiteral("outbox_serialization");
             finishSync(false, error);
             return;
         }
@@ -366,11 +416,18 @@ void DLSyncCoordinator::pushPendingOutboxEvents(bool includeDeferredEvents)
     QString error;
     QNetworkRequest request = DLSyncRequestBuilder::jsonRequest(m_apiBaseUrl, QStringLiteral("/events"), m_session, &error);
     if (!error.isEmpty()) {
+        m_phase = QStringLiteral("upload_request_build");
         finishSync(false, error);
         return;
     }
 
+    m_phase = QStringLiteral("upload");
+    qCInfo(dlSync).noquote() << "upload_started"
+                             << "event_count=" + QString::number(events.size())
+                             << "request_id=" + DLDiagnostics::requestId(request);
+    logRequestStarted("POST", m_phase, request);
     QNetworkReply* reply = m_network->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    DLDiagnostics::markRequestStarted(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, eventIds]() {
         handlePushReply(reply, eventIds);
     });
@@ -392,7 +449,13 @@ void DLSyncCoordinator::requestBootstrap(bool replayPendingEventsAfterRestore)
     }
 
     m_replayPendingEventsAfterBootstrap = replayPendingEventsAfterRestore;
+    m_phase = QStringLiteral("bootstrap");
+    qCInfo(dlSync).noquote() << "bootstrap_started"
+                             << "replay_pending_after_restore=" + QString::number(replayPendingEventsAfterRestore)
+                             << "request_id=" + DLDiagnostics::requestId(request);
+    logRequestStarted("GET", m_phase, request);
     QNetworkReply* reply = m_network->get(request);
+    DLDiagnostics::markRequestStarted(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         handleBootstrapReply(reply);
     });
@@ -402,6 +465,7 @@ void DLSyncCoordinator::handlePushReply(QNetworkReply* reply, const QStringList&
 {
     const std::unique_ptr<QNetworkReply, void (*)(QNetworkReply*)> replyGuard(reply, deleteReplyLater);
     const QByteArray body = reply->readAll();
+    logRequestFinished(QStringLiteral("upload"), reply, body);
     if (!httpSucceeded(reply)) {
         const QString error = networkReplyError(reply, body, QStringLiteral("Sync upload failed."));
         for (const QString& eventId : eventIds) {
@@ -449,9 +513,18 @@ void DLSyncCoordinator::handlePushReply(QNetworkReply* reply, const QStringList&
     }
 
     if (hasRejectedEvents) {
+        qCWarning(dlSync).noquote() << "upload_terminal_failure"
+                                    << "accepted_count=" + QString::number(accepted.size())
+                                    << "rejected_count=" + QString::number(rejected.size())
+                                    << "request_id=" + DLDiagnostics::requestId(reply);
         finishSync(false, QStringLiteral("One or more sync events were rejected by the backend."));
         return;
     }
+
+    qCInfo(dlSync).noquote() << "upload_terminal_success"
+                             << "accepted_count=" + QString::number(accepted.size())
+                             << "rejected_count=0"
+                             << "request_id=" + DLDiagnostics::requestId(reply);
 
     pullRemoteChanges();
 }
@@ -460,6 +533,7 @@ void DLSyncCoordinator::handleBootstrapReply(QNetworkReply* reply)
 {
     const std::unique_ptr<QNetworkReply, void (*)(QNetworkReply*)> replyGuard(reply, deleteReplyLater);
     const QByteArray body = reply->readAll();
+    logRequestFinished(QStringLiteral("bootstrap"), reply, body);
     if (!httpSucceeded(reply)) {
         finishSync(false, networkReplyError(reply, body, QStringLiteral("Bootstrap state download failed.")), syncFailurePresentation(reply, body));
         return;
@@ -467,10 +541,25 @@ void DLSyncCoordinator::handleBootstrapReply(QNetworkReply* reply)
 
     DLBootstrapStateRestorer restorer(m_database);
     QString error;
+    qCInfo(dlSync).noquote() << "bootstrap_response_received"
+                             << "request_id=" + DLDiagnostics::requestId(reply)
+                             << "payload_bytes=" + QString::number(body.size());
     if (!restorer.restoreFromJson(body, &error)) {
+        m_phase = QStringLiteral("bootstrap_restore");
+        qCWarning(dlSync).noquote() << "bootstrap_restore_terminal_failure"
+                                    << "request_id=" + DLDiagnostics::requestId(reply)
+                                    << "technical_error=" + error;
         finishSync(false, error);
         return;
     }
+
+    const QJsonObject bootstrapResponse = QJsonDocument::fromJson(body).object();
+    const QJsonObject state = bootstrapResponse.value(QStringLiteral("state")).toObject();
+    qCInfo(dlSync).noquote() << "bootstrap_restore_terminal_success"
+                             << "request_id=" + DLDiagnostics::requestId(reply)
+                             << "server_sequence=" + QString::number(bootstrapResponse.value(QStringLiteral("serverSequence")).toVariant().toLongLong())
+                             << "word_count=" + QString::number(state.value(QStringLiteral("words")).toArray().size())
+                             << "group_count=" + QString::number(state.value(QStringLiteral("groups")).toArray().size());
 
     if (m_replayPendingEventsAfterBootstrap) {
         m_replayPendingEventsAfterBootstrap = false;
@@ -485,6 +574,7 @@ void DLSyncCoordinator::pullRemoteChanges()
 {
     const qint64 currentCursor = m_database.remoteCursor();
     if (!m_database.lastError().isEmpty()) {
+        m_phase = QStringLiteral("pull_cursor_load");
         finishSync(false, m_database.lastError());
         return;
     }
@@ -496,11 +586,18 @@ void DLSyncCoordinator::pullRemoteChanges()
         m_session,
         &error);
     if (!error.isEmpty()) {
+        m_phase = QStringLiteral("pull_request_build");
         finishSync(false, error);
         return;
     }
 
+    m_phase = QStringLiteral("pull");
+    qCInfo(dlSync).noquote() << "pull_started"
+                             << "cursor=" + QString::number(currentCursor)
+                             << "request_id=" + DLDiagnostics::requestId(request);
+    logRequestStarted("GET", m_phase, request);
     QNetworkReply* reply = m_network->get(request);
+    DLDiagnostics::markRequestStarted(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         handlePullReply(reply);
     });
@@ -510,9 +607,13 @@ void DLSyncCoordinator::handlePullReply(QNetworkReply* reply)
 {
     const std::unique_ptr<QNetworkReply, void (*)(QNetworkReply*)> replyGuard(reply, deleteReplyLater);
     const QByteArray body = reply->readAll();
+    logRequestFinished(QStringLiteral("pull"), reply, body);
     if (!httpSucceeded(reply)) {
         if (requiresRebootstrap(reply, body) && !m_rebootstrapAttempted) {
             m_rebootstrapAttempted = true;
+            qCWarning(dlSync).noquote() << "stale_cursor_detected"
+                                        << "request_id=" + DLDiagnostics::requestId(reply)
+                                        << "action=rebootstrap_and_replay";
             requestBootstrap(true);
             return;
         }
@@ -530,9 +631,17 @@ void DLSyncCoordinator::handlePullReply(QNetworkReply* reply)
     const qint64 previousCursor = m_database.remoteCursor();
     const qint64 nextSequence = response.value(QStringLiteral("nextSequence")).toLongLong();
     m_pullHasMore = response.value(QStringLiteral("hasMore")).toBool();
+    const int eventCount = response.value(QStringLiteral("events")).toList().size();
+    qCInfo(dlSync).noquote() << "pull_response_validated"
+                             << "request_id=" + DLDiagnostics::requestId(reply)
+                             << "previous_cursor=" + QString::number(previousCursor)
+                             << "event_count=" + QString::number(eventCount)
+                             << "next_cursor=" + QString::number(nextSequence)
+                             << "has_more=" + QString::number(m_pullHasMore);
     DLRemoteChangeReconciler reconciler(m_database);
     QString error;
     if (!reconciler.applyDownloadedEventsAndAdvanceCursor(response, &error)) {
+        m_phase = QStringLiteral("pull_reconciliation");
         finishSync(false, error);
         return;
     }
@@ -550,17 +659,25 @@ void DLSyncCoordinator::acknowledgeRemoteCursor(qint64 consumedSequence)
     QString error;
     QNetworkRequest request = DLSyncRequestBuilder::jsonRequest(m_apiBaseUrl, QStringLiteral("/events/cursor"), m_session, &error);
     if (!error.isEmpty()) {
+        m_phase = QStringLiteral("cursor_ack_request_build");
         finishSync(false, error);
         return;
     }
 
     const QByteArray body = DLSyncRequestBuilder::cursorAdvanceBody(m_session, consumedSequence, &error);
     if (!error.isEmpty() || body.isEmpty()) {
+        m_phase = QStringLiteral("cursor_ack_body_build");
         finishSync(false, error.isEmpty() ? QStringLiteral("Could not build sync cursor acknowledgement.") : error);
         return;
     }
 
+    m_phase = QStringLiteral("cursor_ack");
+    qCInfo(dlSync).noquote() << "cursor_ack_started"
+                             << "consumed_sequence=" + QString::number(consumedSequence)
+                             << "request_id=" + DLDiagnostics::requestId(request);
+    logRequestStarted("POST", m_phase, request);
     QNetworkReply* reply = m_network->post(request, body);
+    DLDiagnostics::markRequestStarted(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         handleCursorReply(reply);
     });
@@ -570,15 +687,18 @@ void DLSyncCoordinator::handleCursorReply(QNetworkReply* reply)
 {
     const std::unique_ptr<QNetworkReply, void (*)(QNetworkReply*)> replyGuard(reply, deleteReplyLater);
     const QByteArray body = reply->readAll();
+    logRequestFinished(QStringLiteral("cursor_ack"), reply, body);
     if (!httpSucceeded(reply)) {
         finishSync(false, networkReplyError(reply, body, QStringLiteral("Sync cursor acknowledgement failed.")), syncFailurePresentation(reply, body));
         return;
     }
 
     if (m_pullHasMore) {
+        qCInfo(dlSync) << "cursor_ack_terminal_success" << "action=pull_next_page";
         pullRemoteChanges();
         return;
     }
 
+    qCInfo(dlSync) << "cursor_ack_terminal_success" << "action=finish_cycle";
     finishSync(true);
 }

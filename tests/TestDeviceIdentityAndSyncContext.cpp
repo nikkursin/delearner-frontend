@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QHostAddress>
+#include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSignalSpy>
 #include <QTcpServer>
@@ -26,6 +27,7 @@ private slots:
     void generatedDeviceIdSurvivesStoreReload();
     void registeredDeviceContextPersistsWithSession();
     void signInRegistersAndPersistsDeviceContext();
+    void deviceRegistrationFailureRetainsDiagnosticsAndRedactsSecrets();
     void syncRequestsRequireRegisteredDevice();
     void syncRequestsAttachBearerAndDeviceContext();
 };
@@ -71,6 +73,48 @@ QJsonObject httpJsonBody(const QByteArray& request)
 
     return QJsonDocument::fromJson(request.mid(headerEnd + 4)).object();
 }
+
+QByteArray httpHeaderValue(const QByteArray& request, const QByteArray& name)
+{
+    const QByteArray prefix = name.toLower() + ':';
+    const QList<QByteArray> lines = request.left(request.indexOf("\r\n\r\n")).split('\n');
+    for (QByteArray line : lines) {
+        line = line.trimmed();
+        if (line.toLower().startsWith(prefix)) {
+            return line.mid(prefix.size()).trimmed();
+        }
+    }
+    return {};
+}
+
+QStringList* capturedMessages = nullptr;
+
+void captureMessage(QtMsgType, const QMessageLogContext& context, const QString& message)
+{
+    if (capturedMessages) {
+        capturedMessages->append(QStringLiteral("%1 %2")
+                                     .arg(QString::fromUtf8(context.category), message));
+    }
+}
+
+class ScopedMessageCapture
+{
+public:
+    explicit ScopedMessageCapture(QStringList* messages)
+        : m_previous(qInstallMessageHandler(captureMessage))
+    {
+        capturedMessages = messages;
+    }
+
+    ~ScopedMessageCapture()
+    {
+        capturedMessages = nullptr;
+        qInstallMessageHandler(m_previous);
+    }
+
+private:
+    QtMessageHandler m_previous = nullptr;
+};
 
 void writeJsonResponse(QTcpSocket* socket, int statusCode, const QByteArray& body)
 {
@@ -195,6 +239,74 @@ void TestDeviceIdentityAndSyncContext::signInRegistersAndPersistsDeviceContext()
     QVERIFY(restarted.hasRegisteredDevice());
 }
 
+void TestDeviceIdentityAndSyncContext::deviceRegistrationFailureRetainsDiagnosticsAndRedactsSecrets()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+
+    DLClientAuthService auth(
+        dir.filePath(QStringLiteral("session.json")),
+        QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
+    QSignalSpy failureSpy(&auth, &DLClientAuthService::authFailed);
+    QStringList messages;
+    ScopedMessageCapture capture(&messages);
+
+    const QString email = QStringLiteral("private-person@example.com");
+    const QString password = QStringLiteral("diagnostic-password-secret");
+    const QByteArray sessionToken("diagnostic-session-token-secret");
+    const QString privateVocabulary = QStringLiteral("Geheimwort-personal-vocabulary");
+    auth.signIn(email, password);
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
+    const QByteArray authRequest = readHttpRequest(authSocket.get());
+    const QByteArray authRequestId = httpHeaderValue(authRequest, "X-Request-ID");
+    QVERIFY(!QUuid(QString::fromUtf8(authRequestId)).isNull());
+    writeJsonResponse(
+        authSocket.get(),
+        200,
+        QByteArray(R"({"sessionToken":")") + sessionToken
+            + QByteArray(R"(","tokenType":"Bearer","userId":"df5cb428-b235-4b56-9a21-137f1169015b"})"));
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> deviceSocket(server.nextPendingConnection());
+    const QByteArray deviceRequest = readHttpRequest(deviceSocket.get());
+    const QByteArray deviceRequestId = httpHeaderValue(deviceRequest, "X-Request-ID");
+    QVERIFY(!QUuid(QString::fromUtf8(deviceRequestId)).isNull());
+    QVERIFY(authRequestId != deviceRequestId);
+    QVERIFY(deviceRequest.toLower().contains("authorization: bearer diagnostic-session-token-secret"));
+
+    const QJsonObject failureBody{
+        {QStringLiteral("error"), QStringLiteral("device_revoked")},
+        {QStringLiteral("message"), privateVocabulary}
+    };
+    writeJsonResponse(
+        deviceSocket.get(),
+        403,
+        QJsonDocument(failureBody).toJson(QJsonDocument::Compact));
+
+    QTRY_COMPARE(failureSpy.count(), 1);
+    QCOMPARE(auth.lastHttpStatus(), 403);
+    QVERIFY(auth.lastNetworkError() != static_cast<int>(QNetworkReply::NoError));
+    QCOMPARE(auth.lastBackendErrorCode(), QStringLiteral("device_revoked"));
+    QCOMPARE(auth.lastRequestId(), QString::fromUtf8(deviceRequestId));
+    QVERIFY(!auth.lastTechnicalError().isEmpty());
+
+    const QString joined = messages.join(QLatin1Char('\n'));
+    QVERIFY(joined.contains(QStringLiteral("delearner.auth")));
+    QVERIFY(joined.contains(QStringLiteral("delearner.network")));
+    QVERIFY(joined.contains(QStringLiteral("phase=device_registration")));
+    QVERIFY(joined.contains(QString::fromUtf8(deviceRequestId)));
+    QVERIFY(!joined.contains(email));
+    QVERIFY(!joined.contains(password));
+    QVERIFY(!joined.contains(QString::fromUtf8(sessionToken)));
+    QVERIFY(!joined.contains(QStringLiteral("Authorization"), Qt::CaseInsensitive));
+    QVERIFY(!joined.contains(privateVocabulary));
+}
+
 void TestDeviceIdentityAndSyncContext::syncRequestsRequireRegisteredDevice()
 {
     DLAuthSession session = validSession();
@@ -219,6 +331,7 @@ void TestDeviceIdentityAndSyncContext::syncRequestsAttachBearerAndDeviceContext(
     QVERIFY2(error.isEmpty(), qPrintable(error));
     QCOMPARE(request.url(), QUrl(QStringLiteral("http://127.0.0.1:8080/events/cursor")));
     QCOMPARE(request.rawHeader("Authorization"), QByteArray("Bearer cached-token"));
+    QVERIFY(!QUuid(QString::fromUtf8(request.rawHeader("X-Request-ID"))).isNull());
     QCOMPARE(request.header(QNetworkRequest::ContentTypeHeader).toString(), QStringLiteral("application/json"));
 
     const QByteArray cursorBody = DLSyncRequestBuilder::cursorAdvanceBody(session, 42, &error);

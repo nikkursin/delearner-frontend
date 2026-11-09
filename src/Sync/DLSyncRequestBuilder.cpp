@@ -4,6 +4,8 @@
 #include <QJsonObject>
 #include <QNetworkRequest>
 
+#include "Logging/DLLogging.h"
+
 namespace {
 void setError(QString* error, const QString& message)
 {
@@ -33,6 +35,7 @@ QNetworkRequest DLSyncRequestBuilder::jsonRequest(const QUrl& apiBaseUrl,
     QNetworkRequest request(resolvedUrl(apiBaseUrl, path));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Authorization", session.authorizationHeader().toUtf8());
+    DLDiagnostics::attachRequestId(&request);
     return request;
 }
 

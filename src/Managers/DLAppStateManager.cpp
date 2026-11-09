@@ -33,6 +33,9 @@ void DLAppStateManager::init(const QString& databasePath)
 {
     m_databasePath = databasePath;
     qCInfo(dlApp) << "Initializing app state";
+    qCInfo(dlAuth).noquote() << "authenticated_startup_initialized"
+                             << "api_origin=" + DLDiagnostics::sanitizedApiOrigin(DLClientAuthService::defaultApiBaseUrl())
+                             << "local_database_exists=" + QString::number(QFileInfo::exists(databasePath));
 
     const QString authSessionPath = QStringLiteral("%1.auth.json").arg(databasePath);
     m_authService = std::make_unique<DLClientAuthService>(authSessionPath);
@@ -40,9 +43,12 @@ void DLAppStateManager::init(const QString& databasePath)
     m_adoptExistingLocalStateAfterAuthentication =
         hasLocalDatabase && !m_authService->hasPriorSuccessfulAuthentication();
     connect(m_authService.get(), &DLClientAuthService::authSucceeded, this, [this]() {
+        qCInfo(dlAuth) << "authenticated_startup_auth_result" << "success=1";
         const bool requiresFreshBootstrap = !QFileInfo::exists(m_databasePath);
         setAuthState(QStringLiteral("authenticated_session"));
         if (!openFreeCore()) {
+            qCWarning(dlAuth) << "authenticated_startup_terminal_failure"
+                              << "phase=open_free_core";
             setAuthBusy(false);
             return;
         }
@@ -58,6 +64,9 @@ void DLAppStateManager::init(const QString& databasePath)
         }
         if (m_adoptExistingLocalStateAfterAuthentication) {
             if (!DLDatabaseManager::instance().stageExistingSyncableStateForInitialSync()) {
+                qCWarning(dlSync).noquote() << "authenticated_startup_terminal_failure"
+                                            << "phase=stage_existing_local_state"
+                                            << "technical_error=" + DLDatabaseManager::instance().lastError();
                 setAuthBusy(false);
                 setLastError(DLDatabaseManager::instance().lastError());
                 navigateTo(AddEditWordPage);
@@ -68,6 +77,13 @@ void DLAppStateManager::init(const QString& databasePath)
         enterFreeCoreAfterAuthenticatedStartup(true);
     });
     connect(m_authService.get(), &DLClientAuthService::authFailed, this, [this](const QString& message) {
+        qCWarning(dlAuth).noquote() << "authenticated_startup_terminal_failure"
+                                    << "phase=auth_or_device"
+                                    << "request_id=" + m_authService->lastRequestId()
+                                    << "status=" + QString::number(m_authService->lastHttpStatus())
+                                    << "network_error=" + QString::number(m_authService->lastNetworkError())
+                                    << "backend_code=" + (m_authService->lastBackendErrorCode().isEmpty()
+                                                               ? QStringLiteral("none") : m_authService->lastBackendErrorCode());
         setAuthBusy(false);
         setLastError(message);
         setAuthState(QStringLiteral("authentication_required"));
@@ -171,8 +187,10 @@ void DLAppStateManager::enterFreeCoreAfterAuthenticatedStartup(bool requestIniti
     setAuthBusy(false);
     setLastError(QString());
     navigateTo(AddEditWordPage);
+    qCInfo(dlAuth).noquote() << "authenticated_startup_terminal_success"
+                             << "initial_sync_requested=" + QString::number(requestInitialSync);
     if (requestInitialSync) {
-        requestActiveSync();
+        requestActiveSync(QStringLiteral("authenticated_startup"));
     }
 }
 
@@ -180,12 +198,16 @@ bool DLAppStateManager::startFreshInstallBootstrap()
 {
     if (!m_syncCoordinator || !m_authService || !m_networkAvailable) {
         setLastError(QStringLiteral("Initial bootstrap requires an authenticated network connection."));
+        qCWarning(dlSync) << "bootstrap_terminal_failure"
+                          << "phase=precondition code=network_or_coordinator_unavailable";
         return false;
     }
 
     const std::optional<DLAuthSession> session = m_authService->currentSession();
     if (!session.has_value() || !session->hasSessionCredentials() || !session->hasRegisteredDevice()) {
         setLastError(QStringLiteral("Initial bootstrap requires a registered authenticated session."));
+        qCWarning(dlSync) << "bootstrap_terminal_failure"
+                          << "phase=precondition code=session_or_device_unavailable";
         return false;
     }
 
@@ -194,10 +216,14 @@ bool DLAppStateManager::startFreshInstallBootstrap()
     m_syncRequestedDuringCycle = false;
     setAuthState(QStringLiteral("bootstrapping"));
     navigateTo(StartupLoadingPage);
+    qCInfo(dlSync) << "bootstrap_started" << "reason=fresh_install";
     if (!m_syncCoordinator->startBootstrapThenSync(session.value())) {
         const QString bootstrapError = m_syncCoordinator->lastError();
         m_freshInstallBootstrapInProgress = false;
         setLastError(bootstrapError);
+        qCWarning(dlSync).noquote() << "bootstrap_terminal_failure"
+                                    << "phase=start"
+                                    << "technical_error=" + bootstrapError;
         return false;
     }
 
@@ -292,22 +318,26 @@ void DLAppStateManager::goSettingsPage() { navigateTo(SettingsPage); }
 void DLAppStateManager::signIn(const QString& email, const QString& password)
 {
     if (!m_authService || m_authBusy) {
+        qCWarning(dlAuth) << "auth_start_skipped" << "operation=sign_in reason=unavailable_or_busy";
         return;
     }
 
     setLastError(QString());
     setAuthBusy(true);
+    qCInfo(dlAuth) << "auth_ui_action_started" << "operation=sign_in";
     m_authService->signIn(email, password);
 }
 
 void DLAppStateManager::registerAccount(const QString& email, const QString& password)
 {
     if (!m_authService || m_authBusy) {
+        qCWarning(dlAuth) << "auth_start_skipped" << "operation=register reason=unavailable_or_busy";
         return;
     }
 
     setLastError(QString());
     setAuthBusy(true);
+    qCInfo(dlAuth) << "auth_ui_action_started" << "operation=register";
     m_authService->registerAccount(email, password);
 }
 
@@ -337,7 +367,7 @@ QString DLAppStateManager::syncStatus() const
 
 bool DLAppStateManager::requestManualSync()
 {
-    const bool requested = requestActiveSync();
+    const bool requested = requestActiveSync(QStringLiteral("manual"));
     if (!requested) {
         setLastError(QStringLiteral("Sync is unavailable while offline, inactive or unauthenticated."));
     }
@@ -351,8 +381,10 @@ void DLAppStateManager::setApplicationActive(bool active)
     }
 
     m_applicationActive = active;
+    qCInfo(dlSync).noquote() << "application_activity_changed"
+                             << "active=" + QString::number(active);
     if (m_applicationActive) {
-        requestActiveSync();
+        requestActiveSync(QStringLiteral("application_resumed"));
     }
 }
 
@@ -363,9 +395,11 @@ void DLAppStateManager::setNetworkAvailable(bool available)
     }
 
     m_networkAvailable = available;
+    qCInfo(dlNetwork).noquote() << "network_reachability_changed"
+                                << "available=" + QString::number(available);
     emit syncStatusChanged();
     if (m_networkAvailable) {
-        requestActiveSync();
+        requestActiveSync(QStringLiteral("network_restored"));
     }
 }
 
@@ -987,25 +1021,41 @@ void DLAppStateManager::setAuthBusy(bool authBusy)
     emit authBusyChanged();
 }
 
-bool DLAppStateManager::requestActiveSync()
+bool DLAppStateManager::requestActiveSync(const QString& reason)
 {
     if (!m_applicationActive || !m_networkAvailable || !m_authService || !m_syncCoordinator) {
+        qCDebug(dlSync).noquote() << "sync_trigger_skipped"
+                                  << "reason=" + reason
+                                  << "application_active=" + QString::number(m_applicationActive)
+                                  << "network_available=" + QString::number(m_networkAvailable)
+                                  << "auth_service=" + QString::number(m_authService != nullptr)
+                                  << "coordinator=" + QString::number(m_syncCoordinator != nullptr);
         return false;
     }
 
     const std::optional<DLAuthSession> session = m_authService->currentSession();
     if (!session.has_value() || !session->hasSessionCredentials() || !session->hasRegisteredDevice()) {
+        qCWarning(dlSync).noquote() << "sync_trigger_skipped"
+                                    << "reason=" + reason
+                                    << "code=session_or_device_unavailable";
         return false;
     }
 
     if (m_syncCoordinator->syncInProgress()) {
         m_syncRequestedDuringCycle = true;
+        qCInfo(dlSync).noquote() << "sync_trigger_queued"
+                                 << "reason=" + reason;
         return true;
     }
 
     m_syncRequestedDuringCycle = false;
+    qCInfo(dlSync).noquote() << "sync_trigger_started"
+                             << "reason=" + reason;
     if (!m_syncCoordinator->startSync(session.value())) {
         setLastError(m_syncCoordinator->lastError());
+        qCWarning(dlSync).noquote() << "sync_trigger_terminal_failure"
+                                    << "reason=" + reason
+                                    << "technical_error=" + m_syncCoordinator->lastError();
         return false;
     }
     return true;
@@ -1018,6 +1068,7 @@ void DLAppStateManager::handleSyncFinished(bool success)
         m_freshInstallBootstrapInProgress = false;
         m_syncRequestedDuringCycle = false;
         if (success) {
+            qCInfo(dlSync) << "bootstrap_terminal_success" << "phase=first_sync";
             m_freshInstallBootstrapCreatedDatabase = false;
             emit groupsChanged();
             emit wordsChanged();
@@ -1028,6 +1079,9 @@ void DLAppStateManager::handleSyncFinished(bool success)
         }
 
         setAuthBusy(false);
+        qCWarning(dlSync).noquote() << "bootstrap_terminal_failure"
+                                    << "phase=first_sync"
+                                    << "technical_error=" + (m_syncCoordinator ? m_syncCoordinator->lastError() : QString());
         setLastError(bootstrapError);
         discardFailedFreshInstallBootstrap();
         setAuthState(QStringLiteral("authentication_required"));
@@ -1041,7 +1095,7 @@ void DLAppStateManager::handleSyncFinished(bool success)
     }
 
     m_syncRequestedDuringCycle = false;
-    requestActiveSync();
+    requestActiveSync(QStringLiteral("queued_follow_up"));
 }
 
 QString DLAppStateManager::localPathFromUrlOrPath(const QString& value) const

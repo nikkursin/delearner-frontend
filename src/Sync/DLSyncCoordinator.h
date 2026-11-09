@@ -68,6 +68,7 @@ private:
     bool m_replayPendingEventsAfterBootstrap = false;
     QString m_lastError;
     QString m_userFacingError;
+    QString m_phase;
 };
 
 #endif // DLSYNCCOORDINATOR_H

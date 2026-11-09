@@ -30,6 +30,7 @@ private slots:
     void cleanup();
 
     void rejectsOverlappingCycleAndKeepsLocalCrudAvailable();
+    void syncFailureDiagnosticsRedactBackendMessage();
     void staleDeviceRebootstrapsReplaysOriginalEventAndConverges();
 
 private:
@@ -87,6 +88,48 @@ QJsonObject httpJsonBody(const QByteArray& request)
     const qsizetype headerEnd = request.indexOf("\r\n\r\n");
     return headerEnd >= 0 ? QJsonDocument::fromJson(request.mid(headerEnd + 4)).object() : QJsonObject();
 }
+
+QByteArray httpHeaderValue(const QByteArray& request, const QByteArray& name)
+{
+    const QByteArray prefix = name.toLower() + ':';
+    const QList<QByteArray> lines = request.left(request.indexOf("\r\n\r\n")).split('\n');
+    for (QByteArray line : lines) {
+        line = line.trimmed();
+        if (line.toLower().startsWith(prefix)) {
+            return line.mid(prefix.size()).trimmed();
+        }
+    }
+    return {};
+}
+
+QStringList* capturedMessages = nullptr;
+
+void captureMessage(QtMsgType, const QMessageLogContext& context, const QString& message)
+{
+    if (capturedMessages) {
+        capturedMessages->append(QStringLiteral("%1 %2")
+                                     .arg(QString::fromUtf8(context.category), message));
+    }
+}
+
+class ScopedMessageCapture
+{
+public:
+    explicit ScopedMessageCapture(QStringList* messages)
+        : m_previous(qInstallMessageHandler(captureMessage))
+    {
+        capturedMessages = messages;
+    }
+
+    ~ScopedMessageCapture()
+    {
+        capturedMessages = nullptr;
+        qInstallMessageHandler(m_previous);
+    }
+
+private:
+    QtMessageHandler m_previous = nullptr;
+};
 
 void writeJsonResponse(QTcpSocket* socket, int statusCode, const QJsonObject& object)
 {
@@ -197,6 +240,47 @@ void TestSyncCoordinator::rejectsOverlappingCycleAndKeepsLocalCrudAvailable()
                  QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events WHERE entity_id = :entity_id;"),
                  {{ QStringLiteral(":entity_id"), secondGroupId }}),
              1);
+}
+
+void TestSyncCoordinator::syncFailureDiagnosticsRedactBackendMessage()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+
+    QNetworkAccessManager network;
+    DLSyncCoordinator coordinator(
+        DLDatabaseManager::instance(),
+        &network,
+        QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
+    QSignalSpy finishedSpy(&coordinator, &DLSyncCoordinator::syncFinished);
+    QStringList messages;
+    ScopedMessageCapture capture(&messages);
+
+    QVERIFY(coordinator.startSync(validSession()));
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> socket(server.nextPendingConnection());
+    const QByteArray request = readHttpRequest(socket.get());
+    const QByteArray requestId = httpHeaderValue(request, "X-Request-ID");
+    QVERIFY(!QUuid(QString::fromUtf8(requestId)).isNull());
+
+    const QString privateVocabulary = QStringLiteral("Geheimwort-private-sync-payload");
+    writeJsonResponse(socket.get(), 500, QJsonObject{
+        {QStringLiteral("error"), QStringLiteral("sync_failure")},
+        {QStringLiteral("message"), privateVocabulary}
+    });
+
+    QTRY_COMPARE(finishedSpy.count(), 1);
+    QCOMPARE(finishedSpy.takeFirst().at(0).toBool(), false);
+    QCOMPARE(coordinator.lastError(), QStringLiteral("Backend error: sync_failure"));
+
+    const QString joined = messages.join(QLatin1Char('\n'));
+    QVERIFY(joined.contains(QStringLiteral("delearner.network")));
+    QVERIFY(joined.contains(QStringLiteral("delearner.sync")));
+    QVERIFY(joined.contains(QStringLiteral("backend_code=sync_failure")));
+    QVERIFY(joined.contains(QString::fromUtf8(requestId)));
+    QVERIFY(!joined.contains(privateVocabulary));
+    QVERIFY(!joined.contains(QStringLiteral("cached-token")));
+    QVERIFY(!joined.contains(QStringLiteral("Authorization"), Qt::CaseInsensitive));
 }
 
 void TestSyncCoordinator::staleDeviceRebootstrapsReplaysOriginalEventAndConverges()

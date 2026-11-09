@@ -41,6 +41,11 @@ public:
     QString userId() const;
     QString email() const;
     QString deviceId() const;
+    int lastHttpStatus() const;
+    int lastNetworkError() const;
+    QString lastBackendErrorCode() const;
+    QString lastRequestId() const;
+    QString lastTechnicalError() const;
     bool hasPriorSuccessfulAuthentication() const;
     bool hasSessionCredentials() const;
     bool hasRegisteredDevice() const;
@@ -61,17 +66,24 @@ signals:
 
 private:
     void submitEmailPassword(const QString& path, const QString& email, const QString& password);
-    void handleAuthReply(QNetworkReply* reply, const QString& email);
+    void handleAuthReply(QNetworkReply* reply, const QString& email, const QString& operation);
     void registerAuthenticatedDevice(const DLAuthSession& session);
     void handleDeviceRegistrationReply(QNetworkReply* reply, DLAuthSession session);
     QString defaultDeviceDisplayName() const;
     void setLastError(const QString& error);
+    void resetNetworkDiagnostics();
+    void captureNetworkDiagnostics(QNetworkReply* reply, const QByteArray& body);
 
     DLAuthSessionStore m_store;
     DLDeviceIdentityStore m_deviceIdentityStore;
     QUrl m_apiBaseUrl;
     std::unique_ptr<QNetworkAccessManager> m_network;
     QString m_lastError;
+    int m_lastHttpStatus = 0;
+    int m_lastNetworkError = 0;
+    QString m_lastBackendErrorCode;
+    QString m_lastRequestId;
+    QString m_lastTechnicalError;
 };
 
 #endif // DLCLIENTAUTHSERVICE_H
