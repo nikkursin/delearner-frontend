@@ -258,8 +258,21 @@ bool DLSyncCoordinator::startSync(const DLAuthSession& session)
     setLastError(QString());
     setSyncInProgress(true);
     m_phase = QStringLiteral("outbox");
-    qCInfo(dlSync) << "sync_cycle_started" << "mode=incremental";
+    const bool requiresContractBootstrap = m_database.requiresSyncContractBootstrap();
+    if (!m_database.lastError().isEmpty()) {
+        setSyncInProgress(false);
+        setLastError(m_database.lastError());
+        return false;
+    }
+    qCInfo(dlSync) << "sync_cycle_started"
+                   << (requiresContractBootstrap
+                           ? "mode=contract_upgrade_bootstrap"
+                           : "mode=incremental");
     emit syncStarted();
+    if (requiresContractBootstrap) {
+        requestBootstrap(true);
+        return true;
+    }
     pushPendingOutboxEvents();
     return true;
 }
@@ -372,6 +385,7 @@ void DLSyncCoordinator::pushPendingOutboxEvents(bool includeDeferredEvents)
                      WHEN 'word' THEN 1
                      WHEN 'word_review_stats' THEN 2
                      WHEN 'app_setting' THEN 3
+                     WHEN 'learning_day' THEN 4
                      ELSE 4
                  END,
                  event_id ASC;
@@ -386,6 +400,7 @@ void DLSyncCoordinator::pushPendingOutboxEvents(bool includeDeferredEvents)
                      WHEN 'word' THEN 1
                      WHEN 'word_review_stats' THEN 2
                      WHEN 'app_setting' THEN 3
+                     WHEN 'learning_day' THEN 4
                      ELSE 4
                  END,
                  event_id ASC;
@@ -572,7 +587,14 @@ void DLSyncCoordinator::handleBootstrapReply(QNetworkReply* reply)
                              << "request_id=" + DLDiagnostics::requestId(reply)
                              << "server_sequence=" + QString::number(bootstrapResponse.value(QStringLiteral("serverSequence")).toVariant().toLongLong())
                              << "word_count=" + QString::number(state.value(QStringLiteral("words")).toArray().size())
-                             << "group_count=" + QString::number(state.value(QStringLiteral("groups")).toArray().size());
+                             << "group_count=" + QString::number(state.value(QStringLiteral("groups")).toArray().size())
+                             << "learning_day_count=" + QString::number(state.value(QStringLiteral("learningDays")).toArray().size());
+
+    if (!m_database.markSyncContractBootstrapComplete()) {
+        m_phase = QStringLiteral("bootstrap_contract_activation");
+        finishSync(false, m_database.lastError());
+        return;
+    }
 
     if (m_replayPendingEventsAfterBootstrap) {
         m_replayPendingEventsAfterBootstrap = false;

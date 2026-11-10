@@ -35,6 +35,7 @@ QNetworkRequest DLSyncRequestBuilder::jsonRequest(const QUrl& apiBaseUrl,
     QNetworkRequest request(resolvedUrl(apiBaseUrl, path));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Authorization", session.authorizationHeader().toUtf8());
+    request.setRawHeader("X-DELearner-Sync-Contract", DLSyncEventSerializer::contractVersion().toUtf8());
     DLDiagnostics::attachRequestId(&request);
     return request;
 }

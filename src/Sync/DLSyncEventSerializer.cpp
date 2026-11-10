@@ -10,13 +10,14 @@
 #include <QUuid>
 
 namespace {
-const QString kContractVersion = QStringLiteral("2.0");
+const QString kContractVersion = QStringLiteral("2.1");
 
 const QSet<QString> kSyncableEntityTypes = {
     QStringLiteral("group"),
     QStringLiteral("word"),
     QStringLiteral("word_review_stats"),
-    QStringLiteral("app_setting")
+    QStringLiteral("app_setting"),
+    QStringLiteral("learning_day")
 };
 
 const QSet<QString> kOperations = {
@@ -106,6 +107,7 @@ QVariant normalizedContractValue(const QString& key, const QVariant& value)
         || key == QStringLiteral("updated_at")
         || key == QStringLiteral("last_reviewed_at")
         || key == QStringLiteral("due_at")
+        || key == QStringLiteral("completed_at")
         || key == QStringLiteral("deletedAt")
         || key == QStringLiteral("updatedAt")) {
         return contractTimestamp(value);
@@ -353,7 +355,7 @@ QVariantMap DLSyncEventSerializer::tombstoneForEntity(const QString& entityType,
 
 bool DLSyncEventSerializer::validateEvent(const DLSyncEventEnvelope& event, QString* error)
 {
-    if (event.contractVersion != kContractVersion) {
+    if (event.contractVersion != QStringLiteral("2.0") && event.contractVersion != kContractVersion) {
         setError(error, QStringLiteral("Unsupported sync contract version: %1").arg(event.contractVersion));
         return false;
     }
@@ -379,6 +381,11 @@ bool DLSyncEventSerializer::validateEvent(const DLSyncEventEnvelope& event, QStr
     }
     if (!kOperations.contains(event.operation)) {
         setError(error, QStringLiteral("Unsupported sync operation: %1").arg(event.operation));
+        return false;
+    }
+    if (event.entityType == QStringLiteral("learning_day")
+        && (event.contractVersion != QStringLiteral("2.1") || event.operation != QStringLiteral("create"))) {
+        setError(error, QStringLiteral("Learning-day events require contract 2.1 create semantics."));
         return false;
     }
     if (!normalizedContractValue(QStringLiteral("updatedAt"), event.updatedAt).isValid()) {
@@ -437,6 +444,23 @@ bool DLSyncEventSerializer::validateEvent(const DLSyncEventEnvelope& event, QStr
         static const QRegularExpression iconKeyPattern(QStringLiteral("^[a-z0-9._-]+$"));
         if (!iconKeyPattern.match(payload.value(QStringLiteral("icon_key")).toString()).hasMatch()) {
             setError(error, QStringLiteral("Group icon_key is not a portable catalog key."));
+            return false;
+        }
+    } else if (event.entityType == QStringLiteral("learning_day")) {
+        const QString activityDateText = payload.value(QStringLiteral("activity_date")).toString();
+        const QDate activityDate = QDate::fromString(activityDateText, Qt::ISODate);
+        bool offsetOk = false;
+        const int offsetMinutes = payload.value(QStringLiteral("timezone_offset_minutes")).toInt(&offsetOk);
+        const QDateTime completedAt = QDateTime::fromString(payload.value(QStringLiteral("completed_at")).toString(), Qt::ISODate);
+        if (payload.value(QStringLiteral("id")).toString() != event.entityId
+            || payload.value(QStringLiteral("ownerUserId")).toString() != event.authenticatedUserId
+            || !activityDate.isValid() || activityDate.toString(Qt::ISODate) != activityDateText
+            || !offsetOk || offsetMinutes < -840 || offsetMinutes > 840
+            || !completedAt.isValid() || completedAt.offsetFromUtc() != 0
+            || completedAt.toUTC().addSecs(offsetMinutes * 60).date() != activityDate
+            || payload.value(QStringLiteral("created_at")) != payload.value(QStringLiteral("completed_at"))
+            || payload.value(QStringLiteral("updated_at")) != payload.value(QStringLiteral("completed_at"))) {
+            setError(error, QStringLiteral("Learning-day payload violates immutable date, owner, timestamp, or timezone rules."));
             return false;
         }
     }
@@ -519,6 +543,17 @@ QStringList DLSyncEventSerializer::payloadFieldsForEntity(const QString& entityT
             QStringLiteral("setting_value"),
             QStringLiteral("value_type"),
             QStringLiteral("scope"),
+            QStringLiteral("created_at"),
+            QStringLiteral("updated_at")
+        };
+    }
+    if (entityType == QStringLiteral("learning_day")) {
+        return {
+            QStringLiteral("id"),
+            QStringLiteral("ownerUserId"),
+            QStringLiteral("activity_date"),
+            QStringLiteral("completed_at"),
+            QStringLiteral("timezone_offset_minutes"),
             QStringLiteral("created_at"),
             QStringLiteral("updated_at")
         };

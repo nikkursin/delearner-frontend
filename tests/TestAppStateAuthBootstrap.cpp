@@ -207,6 +207,7 @@ QJsonObject emptyBootstrapResponse(qint64 serverSequence)
     state.insert(QStringLiteral("words"), QJsonArray{});
     state.insert(QStringLiteral("reviewStats"), QJsonArray{});
     state.insert(QStringLiteral("learningSettings"), QJsonArray{});
+    state.insert(QStringLiteral("learningDays"), QJsonArray{});
     state.insert(QStringLiteral("tombstones"), QJsonArray{});
 
     QJsonObject response;

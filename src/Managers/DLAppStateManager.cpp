@@ -10,6 +10,7 @@
 #include "DLDatabaseManager.h"
 #include "DLDatabaseExportService.h"
 #include "DLGroupService.h"
+#include "Repositories/DLLearningDayRepository.h"
 #include "DLLogging.h"
 #include "DLQuizService.h"
 #include "Sync/DLSyncCoordinator.h"
@@ -1106,9 +1107,14 @@ QVariantMap DLAppStateManager::submitQuizAnswer(const QString& answer)
 bool DLAppStateManager::nextQuizQuestion()
 {
     const bool advanced = m_quizService->session().nextQuestion();
-    setLastError(m_quizService->lastError());
+    setLastError(m_quizService->session().lastError().isEmpty()
+                     ? m_quizService->lastError()
+                     : m_quizService->session().lastError());
     emit quizStateChanged();
     if (!advanced && m_quizService->session().isFinished()) {
+        if (m_quizService->session().progress().value(QStringLiteral("answered")).toInt() > 0) {
+            requestActiveSync(QStringLiteral("learning_day_completed"));
+        }
         navigateTo(QuizResults);
     }
     return advanced;
@@ -1122,6 +1128,11 @@ QVariantMap DLAppStateManager::quizProgress() const
 QVariantMap DLAppStateManager::quizResult() const
 {
     return m_quizService->session().result();
+}
+
+QVariantMap DLAppStateManager::learningStreakState(int recentDateLimit) const
+{
+    return DLLearningDayRepository(DLDatabaseManager::instance()).streakState(recentDateLimit);
 }
 
 bool DLAppStateManager::retryQuiz()

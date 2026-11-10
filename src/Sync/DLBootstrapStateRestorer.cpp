@@ -8,6 +8,7 @@
 #include <QVariantList>
 
 #include "Managers/DLDatabaseManager.h"
+#include "Logging/DLLogging.h"
 #include "Sync/DLRemoteChangeReconciler.h"
 #include "Sync/DLSyncEventSerializer.h"
 
@@ -68,7 +69,9 @@ DLSyncEventEnvelope payloadEvent(const QString& entityType, const QVariantMap& p
     event.eventId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     event.entityType = entityType;
     event.entityId = payload.value(entityIdKey).toString().trimmed();
-    event.operation = QStringLiteral("update");
+    event.operation = entityType == QStringLiteral("learning_day")
+        ? QStringLiteral("create")
+        : QStringLiteral("update");
     event.updatedAt = timestampForPayload(payload);
     event.authenticatedUserId = payload.value(QStringLiteral("ownerUserId")).toString().trimmed();
     event.payload = DLSyncEventSerializer::canonicalPayloadForEntity(entityType, payload);
@@ -182,11 +185,13 @@ bool DLBootstrapStateRestorer::restoreFromResponse(const QVariantMap& response, 
     QVariantList reviewStats;
     QVariantList tombstones;
     QVariantList learningSettings;
+    QVariantList learningDays;
     if (!stateList(state, QStringLiteral("groups"), &groups, error)
         || !stateList(state, QStringLiteral("words"), &words, error)
         || !stateList(state, QStringLiteral("reviewStats"), &reviewStats, error)
         || !stateList(state, QStringLiteral("tombstones"), &tombstones, error)
-        || !stateList(state, QStringLiteral("learningSettings"), &learningSettings, error)) {
+        || !stateList(state, QStringLiteral("learningSettings"), &learningSettings, error)
+        || !stateList(state, QStringLiteral("learningDays"), &learningDays, error)) {
         return false;
     }
 
@@ -195,10 +200,16 @@ bool DLBootstrapStateRestorer::restoreFromResponse(const QVariantMap& response, 
         || !appendPayloadEvents(words, QStringLiteral("word"), QStringLiteral("id"), &events, error)
         || !appendPayloadEvents(reviewStats, QStringLiteral("word_review_stats"), QStringLiteral("word_id"), &events, error)
         || !appendPayloadEvents(learningSettings, QStringLiteral("app_setting"), QStringLiteral("id"), &events, error)
+        || !appendPayloadEvents(learningDays, QStringLiteral("learning_day"), QStringLiteral("id"), &events, error)
         || !appendTombstoneEvents(tombstones, &events, error)) {
         return false;
     }
 
     DLRemoteChangeReconciler reconciler(m_database);
-    return reconciler.replaceLocalStateWithRemoteEventsAndAdvanceCursor(events, serverSequence, error);
+    const bool restored = reconciler.replaceLocalStateWithRemoteEventsAndAdvanceCursor(events, serverSequence, error);
+    if (restored) {
+        qCInfo(dlSync) << "learning_day_bootstrap_apply_terminal_success"
+                       << "learning_day_count=" + QString::number(learningDays.size());
+    }
+    return restored;
 }

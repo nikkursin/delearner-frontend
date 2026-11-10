@@ -37,6 +37,7 @@ private:
     bool applyTombstoneEvent(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error);
 
     bool upsertLearningSetting(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error);
+    bool upsertLearningDay(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error);
     bool upsertGroup(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error);
     bool upsertWord(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error);
     bool upsertReviewStats(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error);
@@ -46,6 +47,7 @@ private:
     bool deleteReviewStats(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error);
 
     DLDatabaseManager& m_database;
+    QString m_authenticatedUserId;
 };
 
 #endif // DLREMOTECHANGERECONCILER_H

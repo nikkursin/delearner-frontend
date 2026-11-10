@@ -4,6 +4,7 @@
 
 #include "DLDatabaseManager.h"
 #include "DLLogging.h"
+#include "DLLearningDayRepository.h"
 #include "DLReviewStatsRepository.h"
 
 DLQuizSession::DLQuizSession(DLDatabaseManager& database)
@@ -150,8 +151,17 @@ bool DLQuizSession::nextQuestion()
 
     m_finished = true;
     m_resultCache = result();
-    m_lastError.clear();
-    qCInfo(dlQuiz) << "Finished quiz session with answered count" << (m_correctAnswerCount + m_wrongAnswerCount);
+    const int answered = m_correctAnswerCount + m_wrongAnswerCount;
+    const bool qualifiesForLearningDay = answered > 0
+        && (m_activeQuizType == QStringLiteral("translation")
+            || m_activeQuizType == QStringLiteral("article"));
+    if (qualifiesForLearningDay
+        && !DLLearningDayRepository(m_database).recordQuizCompletion()) {
+        m_lastError = m_database.lastError();
+    } else {
+        m_lastError.clear();
+    }
+    qCInfo(dlQuiz) << "Finished quiz session with answered count" << answered;
     return false;
 }
 

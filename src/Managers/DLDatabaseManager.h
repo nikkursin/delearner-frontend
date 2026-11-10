@@ -52,6 +52,7 @@ public:
     void setSyncContext(const QString& userId, const QString& deviceId);
     void clearSyncContext();
     bool hasSyncContext() const;
+    QString syncUserId() const;
     bool stageExistingSyncableStateForInitialSync();
     int pendingSyncOutboxCount();
     bool recordSyncOutboxEvent(QSqlDatabase& db, QString* error, DLSyncEventEnvelope event);
@@ -66,6 +67,8 @@ public:
                                                qint64 acknowledgedBefore = 0);
     qint64 remoteCursor();
     bool advanceRemoteCursor(qint64 consumedSequence);
+    bool requiresSyncContractBootstrap();
+    bool markSyncContractBootstrapComplete();
     void failAfterNextSyncOutboxWriteForTesting();
 
     static qint64 currentUnixTime();

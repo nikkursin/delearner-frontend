@@ -9,6 +9,7 @@
 #include <QVariant>
 
 #include "Managers/DLDatabaseManager.h"
+#include "Logging/DLLogging.h"
 
 namespace {
 void setError(QString* error, const QString& message)
@@ -307,6 +308,7 @@ bool saveWordForms(QSqlDatabase& db, int wordId, const QVariantMap& payload, QSt
 
 DLRemoteChangeReconciler::DLRemoteChangeReconciler(DLDatabaseManager& database)
     : m_database(database)
+    , m_authenticatedUserId(database.syncUserId())
 {
 }
 
@@ -450,6 +452,23 @@ bool DLRemoteChangeReconciler::replaceLocalStateWithRemoteEventsAndAdvanceCursor
                     body.insert(event.operation == QStringLiteral("delete") ? QStringLiteral("entity_id") : QStringLiteral("id"), event.entityId);
                 }
             }
+            if (event.entityType == QStringLiteral("learning_day")) {
+                QVariantMap& body = event.payload;
+                QSqlQuery identity(db);
+                identity.prepare(QStringLiteral(R"(
+                    SELECT sync_id FROM learning_days
+                    WHERE owner_user_id = :owner_user_id AND activity_date = :activity_date;
+                )"));
+                identity.bindValue(QStringLiteral(":owner_user_id"), body.value(QStringLiteral("ownerUserId")));
+                identity.bindValue(QStringLiteral(":activity_date"), body.value(QStringLiteral("activity_date")));
+                if (!execQuery(identity, transactionError)) {
+                    return false;
+                }
+                if (identity.next()) {
+                    event.entityId = identity.value(0).toString();
+                    body.insert(QStringLiteral("id"), event.entityId);
+                }
+            }
             if (!applyRemoteEventInTransaction(db, event, transactionError)) {
                 return false;
             }
@@ -536,6 +555,7 @@ bool DLRemoteChangeReconciler::clearLocalSyncableState(QSqlDatabase& db, QString
         QStringLiteral("DELETE FROM words;"),
         QStringLiteral("DELETE FROM groups;"),
         QStringLiteral("DELETE FROM account_learning_settings;"),
+        QStringLiteral("DELETE FROM learning_days;"),
         QStringLiteral("DELETE FROM sync_acknowledged_event_diagnostics;"),
         QStringLiteral("DELETE FROM sync_pull_cursor;")
     };
@@ -553,6 +573,9 @@ bool DLRemoteChangeReconciler::clearLocalSyncableState(QSqlDatabase& db, QString
 
 bool DLRemoteChangeReconciler::applyPayloadEvent(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error)
 {
+    if (event.entityType == QStringLiteral("learning_day")) {
+        return upsertLearningDay(db, event, error);
+    }
     if (event.entityType == QStringLiteral("app_setting")) {
         return upsertLearningSetting(db, event, error);
     }
@@ -569,6 +592,57 @@ bool DLRemoteChangeReconciler::applyPayloadEvent(QSqlDatabase& db, const DLSyncE
 
     setError(error, QStringLiteral("Remote sync entity is not stored in the current local schema: %1").arg(event.entityType));
     return false;
+}
+
+bool DLRemoteChangeReconciler::upsertLearningDay(QSqlDatabase& db,
+                                                 const DLSyncEventEnvelope& event,
+                                                 QString* error)
+{
+    if (!payloadIdentityMatchesEvent(event, QStringLiteral("id"), error)) {
+        return false;
+    }
+    const QString ownerUserId = requiredString(event.payload, QStringLiteral("ownerUserId"));
+    if (ownerUserId != m_authenticatedUserId) {
+        setError(error, QStringLiteral("Remote learning day belongs to a different account."));
+        return false;
+    }
+
+    qint64 completedAt = 0;
+    qint64 createdAt = 0;
+    qint64 updatedAt = 0;
+    if (!timestampSeconds(event.payload.value(QStringLiteral("completed_at")), QStringLiteral("completed_at"), &completedAt, error)
+        || !timestampSeconds(event.payload.value(QStringLiteral("created_at")), QStringLiteral("created_at"), &createdAt, error)
+        || !timestampSeconds(event.payload.value(QStringLiteral("updated_at")), QStringLiteral("updated_at"), &updatedAt, error)) {
+        return false;
+    }
+
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(R"(
+        INSERT INTO learning_days
+            (sync_id, owner_user_id, activity_date, completed_at,
+             timezone_offset_minutes, created_at, updated_at)
+        VALUES
+            (:sync_id, :owner_user_id, :activity_date, :completed_at,
+             :timezone_offset_minutes, :created_at, :updated_at)
+        ON CONFLICT(owner_user_id, activity_date) DO UPDATE SET
+            sync_id = excluded.sync_id,
+            completed_at = excluded.completed_at,
+            timezone_offset_minutes = excluded.timezone_offset_minutes,
+            created_at = excluded.created_at,
+            updated_at = excluded.updated_at;
+    )"));
+    query.bindValue(QStringLiteral(":sync_id"), event.entityId.trimmed());
+    query.bindValue(QStringLiteral(":owner_user_id"), ownerUserId);
+    query.bindValue(QStringLiteral(":activity_date"), event.payload.value(QStringLiteral("activity_date")));
+    query.bindValue(QStringLiteral(":completed_at"), completedAt);
+    query.bindValue(QStringLiteral(":timezone_offset_minutes"), event.payload.value(QStringLiteral("timezone_offset_minutes")));
+    query.bindValue(QStringLiteral(":created_at"), createdAt);
+    query.bindValue(QStringLiteral(":updated_at"), updatedAt);
+    if (!execQuery(query, error)) {
+        return false;
+    }
+    qCInfo(dlSync) << "learning_day_remote_apply_terminal_success" << "applied_count=1";
+    return true;
 }
 
 bool DLRemoteChangeReconciler::applyTombstoneEvent(QSqlDatabase& db, const DLSyncEventEnvelope& event, QString* error)

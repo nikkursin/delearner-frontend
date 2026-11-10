@@ -21,14 +21,17 @@ private slots:
     void deleteEventsRejectFullPayloads();
 
 private:
-    QString fixtureDir() const;
-    QList<QVariantMap> loadFixtureEvents(const QString& fileName, QString* contractVersion) const;
+    QString fixtureDir(const QString& version) const;
+    QList<QVariantMap> loadFixtureEvents(const QString& version,
+                                         const QString& fileName,
+                                         QString* contractVersion) const;
 };
 
-QString TestSyncEventSerializer::fixtureDir() const
+QString TestSyncEventSerializer::fixtureDir(const QString& version) const
 {
 #ifdef DELEARNER_ROOT_DIR
-    const QString configured = QDir(QStringLiteral(DELEARNER_ROOT_DIR)).filePath(QStringLiteral("contracts/fixtures/v2"));
+    const QString configured = QDir(QStringLiteral(DELEARNER_ROOT_DIR)).filePath(
+        QStringLiteral("contracts/fixtures/%1").arg(version));
     if (QDir(configured).exists()) {
         return configured;
     }
@@ -36,7 +39,7 @@ QString TestSyncEventSerializer::fixtureDir() const
 
     QDir dir(QCoreApplication::applicationDirPath());
     for (int i = 0; i < 8; ++i) {
-        const QString candidate = dir.filePath(QStringLiteral("contracts/fixtures/v2"));
+        const QString candidate = dir.filePath(QStringLiteral("contracts/fixtures/%1").arg(version));
         if (QDir(candidate).exists()) {
             return candidate;
         }
@@ -46,9 +49,11 @@ QString TestSyncEventSerializer::fixtureDir() const
     return {};
 }
 
-QList<QVariantMap> TestSyncEventSerializer::loadFixtureEvents(const QString& fileName, QString* contractVersion) const
+QList<QVariantMap> TestSyncEventSerializer::loadFixtureEvents(const QString& version,
+                                                              const QString& fileName,
+                                                              QString* contractVersion) const
 {
-    const QString path = QDir(fixtureDir()).filePath(fileName);
+    const QString path = QDir(fixtureDir(version)).filePath(fileName);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         qWarning() << "Could not open fixture:" << path;
@@ -77,15 +82,22 @@ QList<QVariantMap> TestSyncEventSerializer::loadFixtureEvents(const QString& fil
 
 void TestSyncEventSerializer::sharedFixturesRoundTripThroughSerializer()
 {
-    QVERIFY2(!fixtureDir().isEmpty(), "Root contract fixture directory was not found from the test binary path.");
+    const QList<QPair<QString, QString>> files = {
+        {QStringLiteral("v2"), QStringLiteral("word-and-group-events.json")},
+        {QStringLiteral("v2.1"), QStringLiteral("learning-day-events.json")}
+    };
 
-    const QStringList files = {QStringLiteral("word-and-group-events.json")};
-
-    for (const QString& fileName : files) {
+    for (const auto& fixture : files) {
+        const QString version = fixture.first;
+        const QString fileName = fixture.second;
+        QVERIFY2(!fixtureDir(version).isEmpty(),
+                 qPrintable(QStringLiteral("Root %1 contract fixture directory was not found.").arg(version)));
         QString contractVersion;
-        const QList<QVariantMap> fixtures = loadFixtureEvents(fileName, &contractVersion);
+        const QList<QVariantMap> fixtures = loadFixtureEvents(version, fileName, &contractVersion);
         QVERIFY2(!fixtures.isEmpty(), qPrintable(QStringLiteral("No fixtures loaded from %1").arg(fileName)));
-        QCOMPARE(contractVersion, DLSyncEventSerializer::contractVersion());
+        QCOMPARE(contractVersion, version == QStringLiteral("v2")
+                                     ? QStringLiteral("2.0")
+                                     : QStringLiteral("2.1"));
 
         for (const QVariantMap& fixture : fixtures) {
             const DLSyncEventEnvelope event = DLSyncEventSerializer::eventFromContractMap(fixture, contractVersion);

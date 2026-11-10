@@ -25,6 +25,7 @@ private slots:
     void cleanDatabaseCreatesSyncOutboxSchema();
     void cleanDatabaseCreatesSyncPullCursorSchema();
     void remoteCursorAdvancementPersistsAndDoesNotRegress();
+    void contractUpgradeRequiresOneBootstrap();
     void insertsPopulateUuidIdentities();
     void closeDatabaseClosesSafely();
     void lastErrorIsSetWhenOperationFails();
@@ -102,6 +103,7 @@ void TestDatabaseManager::createTablesIfNeededCreatesRequiredTables()
         QStringLiteral("words"),
         QStringLiteral("word_group_memberships"),
         QStringLiteral("word_review_stats"),
+        QStringLiteral("learning_days"),
         QStringLiteral("noun_forms"),
         QStringLiteral("verb_forms"),
         QStringLiteral("adjective_forms"),
@@ -133,6 +135,7 @@ void TestDatabaseManager::createIndexesIfNeededCreatesExpectedIndexes()
         QStringLiteral("idx_words_unique_active_translation"),
         QStringLiteral("idx_word_review_stats_word_sync_id"),
         QStringLiteral("idx_word_review_stats_due_at"),
+        QStringLiteral("idx_learning_days_owner_date"),
         QStringLiteral("idx_sync_outbox_events_created_at"),
         QStringLiteral("idx_sync_outbox_events_next_attempt_after"),
         QStringLiteral("idx_sync_outbox_events_entity"),
@@ -150,8 +153,8 @@ void TestDatabaseManager::openDatabaseRecordsSqliteSchemaVersion()
     const QVariantMap row = DLDatabaseManager::instance().selectOneRow(
         QStringLiteral("SELECT major, minor FROM schema_version WHERE component = 'sqlite';"));
     QCOMPARE(row.value(QStringLiteral("major")).toInt(), 1);
-    QCOMPARE(row.value(QStringLiteral("minor")).toInt(), 4);
-    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("PRAGMA user_version;")), 1004);
+    QCOMPARE(row.value(QStringLiteral("minor")).toInt(), 5);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("PRAGMA user_version;")), 1005);
 }
 
 void TestDatabaseManager::cleanDatabaseCreatesUuidIdentityColumns()
@@ -240,6 +243,23 @@ void TestDatabaseManager::remoteCursorAdvancementPersistsAndDoesNotRegress()
     QVERIFY2(DLDatabaseManager::instance().openDatabase(m_dbPath),
              qPrintable(DLDatabaseManager::instance().lastError()));
     QCOMPARE(DLDatabaseManager::instance().remoteCursor(), qint64(42));
+}
+
+void TestDatabaseManager::contractUpgradeRequiresOneBootstrap()
+{
+    QVERIFY(!DLDatabaseManager::instance().requiresSyncContractBootstrap());
+    QVERIFY(DLDatabaseManager::instance().executeSql(
+        QStringLiteral("DELETE FROM schema_version WHERE component = 'sync_contract';")));
+    QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral(
+        "UPDATE schema_version SET minor = 4 WHERE component = 'sqlite';")));
+    QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral("PRAGMA user_version = 1004;")));
+    DLDatabaseManager::instance().closeDatabase();
+    QVERIFY2(DLDatabaseManager::instance().openDatabase(m_dbPath),
+             qPrintable(DLDatabaseManager::instance().lastError()));
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("PRAGMA user_version;")), 1005);
+    QVERIFY(DLDatabaseManager::instance().requiresSyncContractBootstrap());
+    QVERIFY(DLDatabaseManager::instance().markSyncContractBootstrapComplete());
+    QVERIFY(!DLDatabaseManager::instance().requiresSyncContractBootstrap());
 }
 
 void TestDatabaseManager::insertsPopulateUuidIdentities()
@@ -424,7 +444,7 @@ void TestDatabaseManager::openDatabaseMigratesLegacySchema()
     QVERIFY(tableExists(QStringLiteral("sync_outbox_events")));
     QVERIFY(tableExists(QStringLiteral("sync_acknowledged_event_diagnostics")));
     QVERIFY(tableExists(QStringLiteral("sync_pull_cursor")));
-    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("PRAGMA user_version;")), 1004);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("PRAGMA user_version;")), 1005);
 }
 
 void TestDatabaseManager::deleteAllDataRemovesStoredData()

@@ -37,6 +37,7 @@ private slots:
     void articleSessionAcceptsCanonicalArticles();
     void articleSessionRecordsOneResultAndFinishes();
     void articleSessionLeavesUnansweredQuestionUntouched();
+    void zeroAnswerSessionDoesNotCompleteLearningDay();
 
 private:
     QString insertWord(const QString& german, const QString& native, const QStringList& groupIds = {});
@@ -292,6 +293,10 @@ void TestQuizService::translationSessionPresentsFourChoicesAndRecordsEachAnswerO
     QCOMPARE(result.value(QStringLiteral("wrong")).toInt(), 1);
     QCOMPARE(result.value(QStringLiteral("accuracy")).toInt(), 50);
     QCOMPARE(result.value(QStringLiteral("scoreTier")).toString(), QStringLiteral("good"));
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM learning_days;")), 1);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events WHERE entity_type = 'learning_day';")),
+             1);
 }
 
 void TestQuizService::scoreTierBoundaries_data()
@@ -520,6 +525,7 @@ void TestQuizService::articleSessionRecordsOneResultAndFinishes()
     QCOMPARE(result.value(QStringLiteral("total")).toInt(), 1);
     QCOMPARE(result.value(QStringLiteral("answered")).toInt(), 1);
     QCOMPARE(result.value(QStringLiteral("wrong")).toInt(), 1);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM learning_days;")), 1);
 }
 
 void TestQuizService::articleSessionLeavesUnansweredQuestionUntouched()
@@ -541,6 +547,28 @@ void TestQuizService::articleSessionLeavesUnansweredQuestionUntouched()
     QCOMPARE(stats.correctAnswers, 0);
     QCOMPARE(stats.wrongAnswers, 0);
     QVERIFY(!stats.lastReviewedAt.isValid() || stats.lastReviewedAt.isNull());
+}
+
+void TestQuizService::zeroAnswerSessionDoesNotCompleteLearningDay()
+{
+    QVERIFY(!insertWord(QStringLiteral("gehen"), QStringLiteral("go")).isEmpty());
+
+    DLQuizService service(DLDatabaseManager::instance());
+    QVERIFY2(service.startTranslationQuiz(
+                 {},
+                 { QStringLiteral("Verb") },
+                 { QStringLiteral("learning") },
+                 1,
+                 QStringLiteral("german_to_native")),
+             qPrintable(service.lastError()));
+
+    QVERIFY(!service.session().nextQuestion());
+    QVERIFY(service.session().isFinished());
+    QCOMPARE(service.session().result().value(QStringLiteral("answered")).toInt(), 0);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM learning_days;")), 0);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events WHERE entity_type = 'learning_day';")),
+             0);
 }
 
 QTEST_MAIN(TestQuizService)

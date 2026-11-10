@@ -9,6 +9,7 @@
 #include "DLTestSupport.h"
 #include "Managers/DLDatabaseManager.h"
 #include "Repositories/DLGroupRepository.h"
+#include "Repositories/DLLearningDayRepository.h"
 #include "Repositories/DLReviewStatsRepository.h"
 #include "Repositories/DLWordRepository.h"
 #include "Sync/DLBootstrapStateRestorer.h"
@@ -25,6 +26,7 @@ private slots:
     void restoresBootstrapStateForFreeCoreRepositories();
     void restoreThenDownloadedCatchUpAppliesPostBootstrapMutationBeforeReady();
     void preservesAndReplaysPendingOutboxWhenReplacingState();
+    void pendingLearningDaySurvivesBootstrapAndAdoptsCanonicalIdentity();
     void rejectsMalformedBootstrapWithoutReplacingLocalState();
 
 private:
@@ -37,6 +39,7 @@ namespace {
 const QString kGroupId = QStringLiteral("0b2cfd59-d17f-4772-9de0-7db26005f507");
 const QString kWordId = QStringLiteral("471e206c-9c4f-4212-ae90-e90a2ee04ce4");
 const QString kDeletedGroupId = QStringLiteral("e9f23d57-0f7b-474e-9e71-227f8753bc96");
+const QString kLearningDayId = QStringLiteral("8411a1aa-d70f-4428-b92e-e4dc7149e727");
 
 qint64 isoSeconds(const QString& text)
 {
@@ -123,6 +126,16 @@ QVariantMap TestBootstrapStateRestorer::bootstrapResponse(qint64 serverSequence)
         { QStringLiteral("updated_at"), QStringLiteral("2026-01-15T08:50:00Z") }
     };
 
+    QVariantMap learningDay{
+        { QStringLiteral("id"), kLearningDayId },
+        { QStringLiteral("ownerUserId"), DLTestSupport::testUserId() },
+        { QStringLiteral("activity_date"), QStringLiteral("2026-01-16") },
+        { QStringLiteral("completed_at"), QStringLiteral("2026-01-16T12:00:00Z") },
+        { QStringLiteral("timezone_offset_minutes"), 60 },
+        { QStringLiteral("created_at"), QStringLiteral("2026-01-16T12:00:00Z") },
+        { QStringLiteral("updated_at"), QStringLiteral("2026-01-16T12:00:00Z") }
+    };
+
     QVariantMap deletedGroup{
         { QStringLiteral("entity_type"), QStringLiteral("group") },
         { QStringLiteral("entity_id"), kDeletedGroupId },
@@ -145,6 +158,7 @@ QVariantMap TestBootstrapStateRestorer::bootstrapResponse(qint64 serverSequence)
     state.insert(QStringLiteral("words"), QVariantList{word});
     state.insert(QStringLiteral("reviewStats"), QVariantList{stats});
     state.insert(QStringLiteral("learningSettings"), QVariantList{learningSetting});
+    state.insert(QStringLiteral("learningDays"), QVariantList{learningDay});
     state.insert(QStringLiteral("tombstones"), QVariantList{deletedGroup, deletedSetting});
 
     QVariantMap response;
@@ -226,6 +240,11 @@ void TestBootstrapStateRestorer::restoresBootstrapStateForFreeCoreRepositories()
     QCOMPARE(restoredStats.correctAnswers, 4);
     QCOMPARE(restoredStats.wrongAnswers, 1);
     QCOMPARE(restoredStats.lastReviewedAt.toLongLong(), isoSeconds(QStringLiteral("2026-01-16T12:20:00Z")));
+    const QVariantMap restoredLearningDay = DLDatabaseManager::instance().selectOneRow(
+        QStringLiteral("SELECT * FROM learning_days WHERE sync_id = :sync_id;"),
+        {{ QStringLiteral(":sync_id"), kLearningDayId }});
+    QCOMPARE(restoredLearningDay.value(QStringLiteral("activity_date")).toString(), QStringLiteral("2026-01-16"));
+    QCOMPARE(restoredLearningDay.value(QStringLiteral("timezone_offset_minutes")).toInt(), 60);
 
     QCOMPARE(DLDatabaseManager::instance().selectInt(
                  QStringLiteral("SELECT COUNT(*) FROM groups WHERE sync_id = :sync_id AND deleted_at IS NOT NULL;"),
@@ -330,6 +349,35 @@ void TestBootstrapStateRestorer::rejectsMalformedBootstrapWithoutReplacingLocalS
              localGroup.name);
     QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;")), 1);
     QCOMPARE(DLDatabaseManager::instance().remoteCursor(), qint64(0));
+}
+
+void TestBootstrapStateRestorer::pendingLearningDaySurvivesBootstrapAndAdoptsCanonicalIdentity()
+{
+    const QDateTime localCompletion = QDateTime::fromString(
+        QStringLiteral("2026-01-16T13:00:00+01:00"), Qt::ISODate);
+    DLLearningDayRepository learningDays(
+        DLDatabaseManager::instance(),
+        [localCompletion] { return localCompletion; });
+    QVERIFY2(learningDays.recordQuizCompletion(), qPrintable(DLDatabaseManager::instance().lastError()));
+
+    const QVariantMap pendingBefore = DLDatabaseManager::instance().selectOneRow(
+        QStringLiteral("SELECT event_id, entity_id, envelope_json FROM sync_outbox_events WHERE entity_type = 'learning_day';"));
+    QVERIFY(!pendingBefore.isEmpty());
+    QVERIFY(pendingBefore.value(QStringLiteral("entity_id")).toString() != kLearningDayId);
+
+    DLBootstrapStateRestorer restorer(DLDatabaseManager::instance());
+    QString error;
+    QVERIFY2(restorer.restoreFromResponse(bootstrapResponse(91), &error), qPrintable(error));
+
+    const QVariantMap pendingAfter = DLDatabaseManager::instance().selectOneRow(
+        QStringLiteral("SELECT event_id, entity_id, envelope_json FROM sync_outbox_events WHERE entity_type = 'learning_day';"));
+    QCOMPARE(pendingAfter, pendingBefore);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM learning_days;")), 1);
+    const QVariantMap localProjection = DLDatabaseManager::instance().selectOneRow(
+        QStringLiteral("SELECT sync_id, owner_user_id, activity_date FROM learning_days;"));
+    QCOMPARE(localProjection.value(QStringLiteral("sync_id")).toString(), kLearningDayId);
+    QCOMPARE(localProjection.value(QStringLiteral("owner_user_id")).toString(), DLTestSupport::testUserId());
+    QCOMPARE(localProjection.value(QStringLiteral("activity_date")).toString(), QStringLiteral("2026-01-16"));
 }
 
 QTEST_MAIN(TestBootstrapStateRestorer)

@@ -117,7 +117,10 @@ private slots:
         QCOMPARE(settings.fetchSetting("learning.native_language").value("id").toString(), event.entityId);
         QCOMPARE(db.selectInt("SELECT COUNT(*) FROM sync_outbox_events"), 1);
         DLBootstrapStateRestorer restorer(db);
-        const QVariantMap bootstrap{{"serverSequence", 3}, {"state", QVariantMap{{"learningSettings", QVariantList{event.payload}}}}};
+        const QVariantMap bootstrap{{"serverSequence", 3}, {"state", QVariantMap{
+            {"learningSettings", QVariantList{event.payload}},
+            {"learningDays", QVariantList{}}
+        }}};
         QVERIFY2(restorer.restoreFromResponse(bootstrap, &error), qPrintable(error));
         QCOMPARE(settings.fetchSetting("learning.native_language").value("setting_value").toString(), QStringLiteral("offline"));
         QCOMPARE(settings.fetchSetting("learning.native_language").value("id").toString(), event.entityId);

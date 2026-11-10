@@ -22,7 +22,7 @@
 
 namespace {
 constexpr int kSqliteSchemaMajor = 1;
-constexpr int kSqliteSchemaMinor = 4;
+constexpr int kSqliteSchemaMinor = 5;
 constexpr int kSqliteUserVersion = kSqliteSchemaMajor * 1000 + kSqliteSchemaMinor;
 
 QStringList argumentKeys(const QVariantMap& args)
@@ -413,6 +413,18 @@ bool DLDatabaseManager::createTablesIfNeeded()
             );
         )"), {} },
         { QStringLiteral(R"(
+            CREATE TABLE IF NOT EXISTS learning_days (
+                sync_id TEXT PRIMARY KEY,
+                owner_user_id TEXT NOT NULL,
+                activity_date TEXT NOT NULL,
+                completed_at INTEGER NOT NULL,
+                timezone_offset_minutes INTEGER NOT NULL CHECK(timezone_offset_minutes BETWEEN -840 AND 840),
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(owner_user_id, activity_date)
+            );
+        )"), {} },
+        { QStringLiteral(R"(
             CREATE TABLE IF NOT EXISTS noun_forms (
                 word_id INTEGER PRIMARY KEY,
                 plural_form TEXT,
@@ -499,6 +511,20 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
             return false;
         }
 
+        int previousSqliteMajor = -1;
+        int previousSqliteMinor = -1;
+        QSqlQuery previousVersion(db);
+        previousVersion.prepare(QStringLiteral(
+            "SELECT major, minor FROM schema_version WHERE component = 'sqlite';"));
+        if (!previousVersion.exec()) {
+            *error = previousVersion.lastError().text();
+            return false;
+        }
+        if (previousVersion.next()) {
+            previousSqliteMajor = previousVersion.value(0).toInt();
+            previousSqliteMinor = previousVersion.value(1).toInt();
+        }
+
         if (!execMigrationSql(db, QStringLiteral(R"(
             CREATE TABLE IF NOT EXISTS sync_outbox_events (
                 event_id TEXT PRIMARY KEY,
@@ -560,6 +586,18 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL,
                     deleted_at INTEGER
+                );
+            )"), error)
+            || !execMigrationSql(db, QStringLiteral(R"(
+                CREATE TABLE IF NOT EXISTS learning_days (
+                    sync_id TEXT PRIMARY KEY,
+                    owner_user_id TEXT NOT NULL,
+                    activity_date TEXT NOT NULL,
+                    completed_at INTEGER NOT NULL,
+                    timezone_offset_minutes INTEGER NOT NULL CHECK(timezone_offset_minutes BETWEEN -840 AND 840),
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    UNIQUE(owner_user_id, activity_date)
                 );
             )"), error)) {
             return false;
@@ -768,7 +806,20 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
             return false;
         }
 
-        return recordCurrentSqliteSchemaVersion(db, error);
+        if (!recordCurrentSqliteSchemaVersion(db, error)) {
+            return false;
+        }
+
+        const bool upgradedFromPre21Client = previousSqliteMajor == 1
+            && previousSqliteMinor >= 0
+            && previousSqliteMinor < 5;
+        return execMigrationSql(db, QStringLiteral(R"(
+            INSERT OR IGNORE INTO schema_version (component, major, minor, updated_at)
+            VALUES ('sync_contract', 2, :minor, :updated_at);
+        )"), error, {
+            { QStringLiteral(":minor"), upgradedFromPre21Client ? 0 : 1 },
+            { QStringLiteral(":updated_at"), now }
+        });
     });
 }
 
@@ -794,6 +845,7 @@ bool DLDatabaseManager::createIndexesIfNeeded()
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_word_review_stats_due_at ON word_review_stats(due_at);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_account_learning_settings_updated_at ON account_learning_settings(updated_at);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_account_learning_settings_deleted_at ON account_learning_settings(deleted_at);"), {} },
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_learning_days_owner_date ON learning_days(owner_user_id, activity_date DESC);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sync_outbox_events_created_at ON sync_outbox_events(created_at);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sync_outbox_events_next_attempt_after ON sync_outbox_events(next_attempt_after);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sync_outbox_events_entity ON sync_outbox_events(entity_type, entity_id);"), {} },
@@ -1013,6 +1065,12 @@ bool DLDatabaseManager::hasSyncContext() const
 {
     QMutexLocker locker(&m_mutex);
     return !QUuid(m_syncUserId).isNull() && !QUuid(m_syncDeviceId).isNull();
+}
+
+QString DLDatabaseManager::syncUserId() const
+{
+    QMutexLocker locker(&m_mutex);
+    return m_syncUserId;
 }
 
 bool DLDatabaseManager::stageExistingSyncableStateForInitialSync()
@@ -1279,32 +1337,37 @@ bool DLDatabaseManager::acknowledgeSyncOutboxEvent(const QString& eventId,
                                                    const QString& diagnosticJson)
 {
     const QString trimmedEventId = eventId.trimmed();
+    DLRemoteChangeReconciler reconciler(*this);
 
     return transaction([&](QSqlDatabase& db, QString* error) {
-        DLSyncEventEnvelope settingCanonical;
+        DLSyncEventEnvelope keyedCanonical;
         QSqlQuery original(db);
-        original.prepare(QStringLiteral("SELECT entity_type, envelope_json FROM sync_outbox_events WHERE event_id = ?"));
+        original.prepare(QStringLiteral("SELECT entity_type, contract_version, envelope_json FROM sync_outbox_events WHERE event_id = ?"));
         original.addBindValue(trimmedEventId);
         if (!original.exec()) {
             *error = original.lastError().text();
             return false;
         }
-        if (original.next() && original.value(0).toString() == QStringLiteral("app_setting")) {
+        if (original.next()
+            && (original.value(0).toString() == QStringLiteral("app_setting")
+                || original.value(0).toString() == QStringLiteral("learning_day"))) {
             QString parseError;
-            settingCanonical = DLSyncEventSerializer::parseContractJson(original.value(1).toString().toUtf8(),
-                DLSyncEventSerializer::contractVersion(), &parseError);
+            keyedCanonical = DLSyncEventSerializer::parseContractJson(original.value(2).toString().toUtf8(),
+                original.value(1).toString(), &parseError);
             const QJsonObject canonical = QJsonDocument::fromJson(canonicalResultJson.toUtf8()).object();
-            const auto originalBody = settingCanonical.operation == QStringLiteral("delete") ? settingCanonical.tombstone : settingCanonical.payload;
-            settingCanonical.entityId = canonical.value(QStringLiteral("entityId")).toString();
-            settingCanonical.operation = canonical.value(QStringLiteral("operation")).toString();
-            settingCanonical.payload = canonical.value(QStringLiteral("state")).toObject().toVariantMap();
-            settingCanonical.tombstone = canonical.value(QStringLiteral("tombstone")).toObject().toVariantMap();
-            const auto body = settingCanonical.operation == QStringLiteral("delete") ? settingCanonical.tombstone : settingCanonical.payload;
-            settingCanonical.updatedAt = body.value(settingCanonical.operation == QStringLiteral("delete") ? QStringLiteral("updatedAt") : QStringLiteral("updated_at"));
-            if (!parseError.isEmpty() || canonical.value(QStringLiteral("entityType")).toString() != QStringLiteral("app_setting")
-                || body.value(QStringLiteral("setting_key")) != originalBody.value(QStringLiteral("setting_key"))
-                || body.value(QStringLiteral("ownerUserId")).toString() != settingCanonical.authenticatedUserId) {
-                *error = QStringLiteral("Invalid learning-setting canonical acknowledgement.");
+            const auto originalBody = keyedCanonical.operation == QStringLiteral("delete") ? keyedCanonical.tombstone : keyedCanonical.payload;
+            keyedCanonical.entityId = canonical.value(QStringLiteral("entityId")).toString();
+            keyedCanonical.operation = canonical.value(QStringLiteral("operation")).toString();
+            keyedCanonical.payload = canonical.value(QStringLiteral("state")).toObject().toVariantMap();
+            keyedCanonical.tombstone = canonical.value(QStringLiteral("tombstone")).toObject().toVariantMap();
+            const auto body = keyedCanonical.operation == QStringLiteral("delete") ? keyedCanonical.tombstone : keyedCanonical.payload;
+            keyedCanonical.updatedAt = body.value(keyedCanonical.operation == QStringLiteral("delete") ? QStringLiteral("updatedAt") : QStringLiteral("updated_at"));
+            const QString logicalKey = keyedCanonical.entityType == QStringLiteral("app_setting")
+                ? QStringLiteral("setting_key") : QStringLiteral("activity_date");
+            if (!parseError.isEmpty() || canonical.value(QStringLiteral("entityType")).toString() != keyedCanonical.entityType
+                || body.value(logicalKey) != originalBody.value(logicalKey)
+                || body.value(QStringLiteral("ownerUserId")).toString() != keyedCanonical.authenticatedUserId) {
+                *error = QStringLiteral("Invalid keyed-entity canonical acknowledgement.");
                 return false;
             }
         }
@@ -1361,28 +1424,32 @@ bool DLDatabaseManager::acknowledgeSyncOutboxEvent(const QString& eventId,
             return false;
         }
 
-        if (!settingCanonical.entityType.isEmpty()) {
-            DLRemoteChangeReconciler reconciler(*this);
-            if (!reconciler.applyRemoteEventInTransaction(db, settingCanonical, error)) {
+        if (!keyedCanonical.entityType.isEmpty()) {
+            if (!reconciler.applyRemoteEventInTransaction(db, keyedCanonical, error)) {
                 return false;
             }
             QList<DLSyncEventEnvelope> pending;
             if (!reconciler.loadPendingOutboxEvents(db, &pending, error)) {
                 return false;
             }
-            const auto canonicalBody = settingCanonical.operation == QStringLiteral("delete") ? settingCanonical.tombstone : settingCanonical.payload;
+            const auto canonicalBody = keyedCanonical.operation == QStringLiteral("delete") ? keyedCanonical.tombstone : keyedCanonical.payload;
+            const QString logicalKey = keyedCanonical.entityType == QStringLiteral("app_setting")
+                ? QStringLiteral("setting_key") : QStringLiteral("activity_date");
             for (DLSyncEventEnvelope event : pending) {
                 QVariantMap& body = event.operation == QStringLiteral("delete") ? event.tombstone : event.payload;
-                if (event.entityType != QStringLiteral("app_setting")
-                    || body.value(QStringLiteral("setting_key")) != canonicalBody.value(QStringLiteral("setting_key"))) {
+                if (event.entityType != keyedCanonical.entityType
+                    || body.value(logicalKey) != canonicalBody.value(logicalKey)) {
                     continue;
                 }
                 // Preserve submitted envelopes for idempotent retries; only reconcile the local projection.
-                event.entityId = settingCanonical.entityId;
+                event.entityId = keyedCanonical.entityId;
                 body.insert(event.operation == QStringLiteral("delete") ? QStringLiteral("entity_id") : QStringLiteral("id"), event.entityId);
                 if (!reconciler.applyRemoteEventInTransaction(db, event, error)) {
                     return false;
                 }
+            }
+            if (keyedCanonical.entityType == QStringLiteral("learning_day")) {
+                qCInfo(dlSync) << "learning_day_upload_ack_terminal_success" << "canonical_state_applied=1";
             }
         }
         return true;
@@ -1453,6 +1520,30 @@ bool DLDatabaseManager::advanceRemoteCursor(qint64 consumedSequence)
         }
         return true;
     });
+}
+
+bool DLDatabaseManager::requiresSyncContractBootstrap()
+{
+    const QVariantMap version = selectOneRow(QStringLiteral(
+        "SELECT major, minor FROM schema_version WHERE component = 'sync_contract';"));
+    if (!lastError().isEmpty()) {
+        return false;
+    }
+    return version.value(QStringLiteral("major")).toInt() < 2
+        || (version.value(QStringLiteral("major")).toInt() == 2
+            && version.value(QStringLiteral("minor")).toInt() < 1);
+}
+
+bool DLDatabaseManager::markSyncContractBootstrapComplete()
+{
+    return executeSql(QStringLiteral(R"(
+        INSERT INTO schema_version (component, major, minor, updated_at)
+        VALUES ('sync_contract', 2, 1, :updated_at)
+        ON CONFLICT(component) DO UPDATE SET
+            major = excluded.major,
+            minor = excluded.minor,
+            updated_at = excluded.updated_at;
+    )"), {{ QStringLiteral(":updated_at"), currentUnixTime() }});
 }
 
 void DLDatabaseManager::failAfterNextSyncOutboxWriteForTesting()

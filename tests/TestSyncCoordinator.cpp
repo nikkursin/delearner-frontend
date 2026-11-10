@@ -31,6 +31,7 @@ private slots:
 
     void rejectsOverlappingCycleAndKeepsLocalCrudAvailable();
     void syncFailureDiagnosticsRedactBackendMessage();
+    void contractUpgradeBootstrapsBeforeIncrementalSync();
     void staleDeviceRebootstrapsReplaysOriginalEventAndConverges();
 
 private:
@@ -194,6 +195,7 @@ void TestSyncCoordinator::rejectsOverlappingCycleAndKeepsLocalCrudAvailable()
     const QByteArray uploadRequest = readHttpRequest(uploadSocket.get());
     QVERIFY(uploadRequest.startsWith("POST /events "));
     QVERIFY(uploadRequest.toLower().contains("authorization: bearer cached-token"));
+    QCOMPARE(httpHeaderValue(uploadRequest, "X-DELearner-Sync-Contract"), QByteArray("2.1"));
 
     QVERIFY(!coordinator.startSync(validSession()));
     QCOMPARE(coordinator.lastError(), QStringLiteral("Sync is already in progress."));
@@ -281,6 +283,59 @@ void TestSyncCoordinator::syncFailureDiagnosticsRedactBackendMessage()
     QVERIFY(!joined.contains(privateVocabulary));
     QVERIFY(!joined.contains(QStringLiteral("cached-token")));
     QVERIFY(!joined.contains(QStringLiteral("Authorization"), Qt::CaseInsensitive));
+}
+
+void TestSyncCoordinator::contractUpgradeBootstrapsBeforeIncrementalSync()
+{
+    QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral(R"(
+        UPDATE schema_version SET minor = 0 WHERE component = 'sync_contract';
+    )")));
+    QVERIFY(DLDatabaseManager::instance().requiresSyncContractBootstrap());
+
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QNetworkAccessManager network;
+    DLSyncCoordinator coordinator(
+        DLDatabaseManager::instance(),
+        &network,
+        QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
+    QSignalSpy finishedSpy(&coordinator, &DLSyncCoordinator::syncFinished);
+
+    QVERIFY(coordinator.startSync(validSession()));
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> bootstrapSocket(server.nextPendingConnection());
+    const QByteArray bootstrapRequest = readHttpRequest(bootstrapSocket.get());
+    QVERIFY(bootstrapRequest.startsWith("GET /bootstrap "));
+    QCOMPARE(httpHeaderValue(bootstrapRequest, "X-DELearner-Sync-Contract"), QByteArray("2.1"));
+    writeJsonResponse(bootstrapSocket.get(), 200, QJsonObject{
+        { QStringLiteral("contractVersion"), QStringLiteral("2.1") },
+        { QStringLiteral("serverSequence"), 0 },
+        { QStringLiteral("state"), QJsonObject{
+            { QStringLiteral("groups"), QJsonArray{} },
+            { QStringLiteral("words"), QJsonArray{} },
+            { QStringLiteral("reviewStats"), QJsonArray{} },
+            { QStringLiteral("learningSettings"), QJsonArray{} },
+            { QStringLiteral("learningDays"), QJsonArray{} },
+            { QStringLiteral("tombstones"), QJsonArray{} }
+        } }
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> pullSocket(server.nextPendingConnection());
+    const QByteArray pullRequest = readHttpRequest(pullSocket.get());
+    QVERIFY(pullRequest.startsWith("GET /events?after=0 "));
+    writeJsonResponse(pullSocket.get(), 200, QJsonObject{
+        { QStringLiteral("contractVersion"), QStringLiteral("2.1") },
+        { QStringLiteral("events"), QJsonArray{} },
+        { QStringLiteral("nextSequence"), 0 },
+        { QStringLiteral("hasMore"), false },
+        { QStringLiteral("cursorGapDetected"), false },
+        { QStringLiteral("firstAvailableSequence"), 0 }
+    });
+
+    QTRY_COMPARE(finishedSpy.count(), 1);
+    QCOMPARE(finishedSpy.takeFirst().at(0).toBool(), true);
+    QVERIFY(!DLDatabaseManager::instance().requiresSyncContractBootstrap());
 }
 
 void TestSyncCoordinator::staleDeviceRebootstrapsReplaysOriginalEventAndConverges()
@@ -380,6 +435,7 @@ void TestSyncCoordinator::staleDeviceRebootstrapsReplaysOriginalEventAndConverge
             { QStringLiteral("words"), QJsonArray{} },
             { QStringLiteral("reviewStats"), QJsonArray{} },
             { QStringLiteral("learningSettings"), QJsonArray{} },
+            { QStringLiteral("learningDays"), QJsonArray{} },
             { QStringLiteral("tombstones"), QJsonArray{} }
         } }
     });
