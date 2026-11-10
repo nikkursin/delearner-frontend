@@ -1124,6 +1124,21 @@ QVariantMap DLAppStateManager::quizResult() const
     return m_quizService->session().result();
 }
 
+bool DLAppStateManager::retryQuiz()
+{
+    const bool success = m_quizService->retryQuiz();
+    setLastError(m_quizService->lastError());
+    if (!success) {
+        return false;
+    }
+
+    emit quizStateChanged();
+    navigateTo(m_quizService->activeQuizType() == QStringLiteral("article")
+                   ? ArticleQuizSessionPage
+                   : TranslationQuizSessionPage);
+    return true;
+}
+
 void DLAppStateManager::resetQuiz()
 {
     m_quizService->resetQuiz();

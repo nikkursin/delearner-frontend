@@ -44,6 +44,7 @@ public:
                           const QStringList& learningStates,
                           int questionCount);
     bool startDefaultQuiz(const QString& type);
+    bool retryQuiz();
     bool clearReviewStats(const QString& wordSyncId);
     void resetQuiz();
 

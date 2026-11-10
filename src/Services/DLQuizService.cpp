@@ -350,6 +350,13 @@ bool DLQuizService::startDefaultQuiz(const QString& type)
     return startQuiz(type, QString(), std::min(10, availableCount), QString());
 }
 
+bool DLQuizService::retryQuiz()
+{
+    const bool success = m_session.restart();
+    m_lastError = success ? QString() : m_session.lastError();
+    return success;
+}
+
 bool DLQuizService::clearReviewStats(const QString& wordSyncId)
 {
     const bool success = DLReviewStatsRepository(m_database).resetStats(wordSyncId.trimmed());

@@ -160,6 +160,7 @@ public:
     Q_INVOKABLE bool nextQuizQuestion();
     Q_INVOKABLE QVariantMap quizProgress() const;
     Q_INVOKABLE QVariantMap quizResult() const;
+    Q_INVOKABLE bool retryQuiz();
     Q_INVOKABLE void resetQuiz();
 
 signals:

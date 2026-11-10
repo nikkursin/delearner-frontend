@@ -10,25 +10,55 @@ DLAppPage {
 
     title: ""
     showHeader: false
-    activeTab: "quiz"
-    pageBackground: "#f7f8fa"
+    showBottomNavigation: false
+    pageBackground: "#f5f5f5"
+    pagePadding: 20
+    pageTopPadding: 0
     pageBottomPadding: 24
 
     property var result: ({})
 
-    readonly property color green: "#17934a"
-    readonly property color greenSoft: "#eaf8ef"
-    readonly property color red: "#d93030"
-    readonly property color redSoft: "#fdecec"
-    readonly property color blueSoft: "#eaf2ff"
-    readonly property color primaryBlue: "#3366cc"
+    readonly property int correctCount: Math.max(0, Number(result.correct || 0))
+    readonly property int wrongCount: Math.max(0, Number(result.wrong || 0))
+    readonly property int answeredCount: correctCount + wrongCount
+    readonly property int accuracy: answeredCount > 0
+                                            ? Math.round((correctCount * 100) / answeredCount)
+                                            : 0
+    readonly property string scoreTier: result.scoreTier || scoreTierFor(accuracy)
+    readonly property color success: "#54b50a"
+    readonly property color error: "#e3262e"
+    readonly property color track: "#dddddd"
+    readonly property color practiceAccent: "#ef5b3f"
+    readonly property color goodAccent: "#ef9b22"
+    readonly property color excellentAccent: "#54b50a"
+    readonly property color accent: scoreTier === "practice"
+                                            ? practiceAccent
+                                            : (scoreTier === "good" ? goodAccent : excellentAccent)
 
     Component.onCompleted: result = appStateManager.quizResult()
 
+    function scoreTierFor(accuracy) {
+        return accuracy <= 40 ? "practice" : (accuracy <= 80 ? "good" : "excellent");
+    }
+
+    function resultTitle() {
+        return ({
+            practice: "Keep Practicing",
+            good: "Good Job!",
+            excellent: "Excellent!"
+        })[scoreTier];
+    }
+
+    function resultSubtitle() {
+        return ({
+            practice: "You completed the quiz. Review the misses and give it another round.",
+            good: "You completed the quiz. You're doing great. Keep it up.",
+            excellent: "You completed the quiz. You've mastered this session."
+        })[scoreTier];
+    }
+
     function retryQuiz() {
-        var type = result.quizType || appStateManager.selectedQuizType() || "translation";
-        appStateManager.resetQuiz();
-        appStateManager.goQuizSetupPage(type);
+        appStateManager.retryQuiz();
     }
 
     function backHome() {
@@ -36,42 +66,12 @@ DLAppPage {
         appStateManager.goQuizHomePage();
     }
 
-    function resultTitle() {
-        var accuracy = Number(result.accuracy || 0);
-        if (accuracy >= 90) {
-            return "Excellent!";
-        }
-
-        if (accuracy >= 70) {
-            return "Well Done!";
-        }
-
-        if (accuracy >= 50) {
-            return "Good Practice";
-        }
-
-        return "Keep Practicing";
-    }
-
-    function resultSubtitle() {
-        var accuracy = Number(result.accuracy || 0);
-        if (accuracy >= 80) {
-            return "You answered most questions correctly and completed the quiz successfully.";
-        }
-
-        if (accuracy >= 50) {
-            return "You completed the quiz. A quick retry will help lock the tricky words in.";
-        }
-
-        return "You completed the quiz. Review the misses and give it another round.";
-    }
-
     Item {
         Layout.fillWidth: true
-        Layout.preferredHeight: 64
+        Layout.preferredHeight: 58
 
         Button {
-            id: retryBackButton
+            objectName: "quizResultsBack"
 
             anchors {
                 left: parent.left
@@ -79,203 +79,225 @@ DLAppPage {
             }
             width: 42
             height: 42
-            text: ""
-            onClicked: root.retryQuiz()
+            onClicked: root.backHome()
 
-            contentItem: Item {
-                IconImage {
-                    anchors.centerIn: parent
-                    source: Qt.resolvedUrl("../../assets/icons/back_arrow_icon.svg")
-                    width: 16
-                    height: 26
-                    color: root.textMain
-                }
+            contentItem: IconImage {
+                anchors.centerIn: parent
+                source: Qt.resolvedUrl("../../assets/icons/back_arrow_icon.svg")
+                width: 12
+                height: 20
+                color: "#1e1e1e"
             }
 
-            background: Rectangle {
-                radius: 14
-                color: "#ffffff"
-            }
-        }
-
-        Text {
-            anchors {
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-            }
-            text: root.result.quizTitle || "Quiz"
-            color: root.textMuted
-            font.pixelSize: 15
-            font.weight: Font.DemiBold
-            elide: Text.ElideRight
+            background: Item {}
         }
     }
 
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 34
+        Layout.maximumWidth: 560
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: Math.max(6, Math.min(20, root.height * 0.025))
         spacing: 0
 
-        Rectangle {
+        Item {
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 120
-            Layout.preferredHeight: 120
-            radius: 60
-            color: "#ffca28"
+            Layout.preferredWidth: 170
+            Layout.preferredHeight: 170
 
-            Text {
+            Canvas {
+                id: scoreRing
+
+                anchors.fill: parent
+                antialiasing: true
+
+                onPaint: {
+                    var context = getContext("2d");
+                    var center = width / 2;
+                    var radius = Math.max(0, center - 15);
+                    var start = -Math.PI / 2;
+                    var finish = start + (Math.PI * 2 * root.accuracy / 100);
+                    context.clearRect(0, 0, width, height);
+                    context.lineWidth = 13;
+                    context.lineCap = "round";
+                    context.strokeStyle = root.track;
+                    context.beginPath();
+                    context.arc(center, height / 2, radius, 0, Math.PI * 2);
+                    context.stroke();
+                    if (root.accuracy > 0) {
+                        context.strokeStyle = root.accent;
+                        context.beginPath();
+                        context.arc(center, height / 2, radius, start, finish);
+                        context.stroke();
+                    }
+                }
+
+                Connections {
+                    target: root
+
+                    function onAccuracyChanged() {
+                        scoreRing.requestPaint();
+                    }
+
+                    function onAccentChanged() {
+                        scoreRing.requestPaint();
+                    }
+                }
+            }
+
+            Rectangle {
                 anchors.centerIn: parent
-                text: "★"
+                width: 116
+                height: 116
+                radius: 58
                 color: "#ffffff"
-                font.pixelSize: 52
-                font.weight: Font.ExtraBold
+
+                Text {
+                    objectName: "quizResultsPercentage"
+
+                    anchors.centerIn: parent
+                    text: root.accuracy + "%"
+                    color: "#4b4b4b"
+                    font.pixelSize: 25
+                    font.weight: Font.DemiBold
+                }
             }
         }
 
         Text {
+            objectName: "quizResultsTitle"
+
             Layout.fillWidth: true
             Layout.topMargin: 28
             text: root.resultTitle()
-            color: root.textMain
+            color: "#4b4b4b"
             horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: 34
+            wrapMode: Text.WordWrap
+            font.pixelSize: Math.max(30, Math.min(38, root.width * 0.09))
             font.weight: Font.ExtraBold
         }
 
         Text {
+            objectName: "quizResultsSubtitle"
+
             Layout.fillWidth: true
-            Layout.leftMargin: 30
-            Layout.rightMargin: 30
-            Layout.topMargin: 12
+            Layout.leftMargin: Math.min(24, root.width * 0.04)
+            Layout.rightMargin: Math.min(24, root.width * 0.04)
+            Layout.topMargin: 10
             text: root.resultSubtitle()
-            color: root.textMuted
+            color: "#858585"
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            font.pixelSize: 17
-            lineHeight: 1.18
+            font.pixelSize: 15
+            lineHeight: 1.22
         }
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 40
-            spacing: 14
+            Layout.topMargin: 22
+            spacing: 12
 
-            StatCard {
+            ResultCard {
+                objectName: "quizResultsCorrect"
                 label: "Correct"
-                value: String(root.result.correct || 0)
-                accent: root.green
-                cardColor: root.greenSoft
+                value: String(root.correctCount)
+                accentColor: root.success
             }
 
-            StatCard {
+            ResultCard {
+                objectName: "quizResultsWrong"
                 label: "Wrong"
-                value: String(root.result.wrong || 0)
-                accent: root.red
-                cardColor: root.redSoft
-            }
-
-            StatCard {
-                label: "Score"
-                value: (root.result.accuracy || 0) + "%"
-                accent: root.primaryBlue
-                cardColor: root.blueSoft
+                value: String(root.wrongCount)
+                accentColor: root.error
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 44
-            spacing: 14
+            Layout.topMargin: Math.max(34, Math.min(76, root.height * 0.09))
+            spacing: 12
 
-            Button {
-                id: newQuizButton
-
-                Layout.fillWidth: true
-                Layout.preferredHeight: 56
-                text: "New Quiz"
-                font.pixelSize: 16
-                font.weight: Font.Bold
+            ResultButton {
+                objectName: "quizResultsRetry"
+                visible: root.accuracy <= 80
+                label: "Retry"
+                outlined: true
                 onClicked: root.retryQuiz()
-
-                contentItem: Text {
-                    text: newQuizButton.text
-                    color: root.textMain
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    font: newQuizButton.font
-                    elide: Text.ElideRight
-                }
-
-                background: Rectangle {
-                    radius: 20
-                    color: "#ffffff"
-                }
             }
 
-            Button {
-                id: quizHomeButton
-
-                Layout.fillWidth: true
-                Layout.preferredHeight: 56
-                text: "Quiz Home"
-                font.pixelSize: 16
-                font.weight: Font.Bold
+            ResultButton {
+                objectName: "quizResultsContinue"
+                label: "Continue"
                 onClicked: root.backHome()
-
-                contentItem: Text {
-                    text: quizHomeButton.text
-                    color: "white"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    font: quizHomeButton.font
-                    elide: Text.ElideRight
-                }
-
-                background: Rectangle {
-                    radius: 20
-                    color: root.primaryBlue
-                }
             }
         }
     }
 
-    component StatCard: Rectangle {
-        id: statCard
+    component ResultCard: Rectangle {
+        id: resultCard
 
         property string label: ""
         property string value: "0"
-        property color accent: root.primaryBlue
-        property color cardColor: root.blueSoft
+        property color accentColor: root.accent
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 98
-        radius: 24
-        color: statCard.cardColor
+        Layout.preferredHeight: 76
+        radius: 16
+        color: "#ffffff"
 
         Column {
             anchors.centerIn: parent
-            width: parent.width - 12
-            spacing: 8
+            width: parent.width - 16
+            spacing: 3
 
             Text {
                 width: parent.width
-                text: statCard.value
-                color: statCard.accent
+                text: resultCard.value
+                color: resultCard.accentColor
                 horizontalAlignment: Text.AlignHCenter
-                font.pixelSize: 30
-                font.weight: Font.ExtraBold
+                font.pixelSize: 24
+                font.weight: Font.Bold
                 elide: Text.ElideRight
             }
 
             Text {
                 width: parent.width
-                text: statCard.label
-                color: root.textMuted
+                text: resultCard.label
+                color: "#4b4b4b"
                 horizontalAlignment: Text.AlignHCenter
-                font.pixelSize: 12
-                font.weight: Font.DemiBold
+                font.pixelSize: 11
+                font.weight: Font.Medium
                 elide: Text.ElideRight
             }
+        }
+    }
+
+    component ResultButton: Button {
+        id: resultButton
+
+        property string label: ""
+        property bool outlined: false
+
+        Layout.fillWidth: true
+        Layout.preferredHeight: 52
+        text: label
+        font.pixelSize: 14
+        font.weight: Font.DemiBold
+
+        contentItem: Text {
+            text: resultButton.text
+            color: resultButton.outlined ? "#858585" : "#ffffff"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            font: resultButton.font
+            elide: Text.ElideRight
+        }
+
+        background: Rectangle {
+            radius: 22
+            color: resultButton.outlined ? "transparent" : "#929090"
+            border.width: resultButton.outlined ? 1.5 : 0
+            border.color: "#929090"
         }
     }
 }

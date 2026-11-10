@@ -29,6 +29,26 @@ void DLQuizSession::start(const QString& quizType,
     qCDebug(dlQuiz) << "Started quiz session with question count" << m_questions.size();
 }
 
+bool DLQuizSession::restart()
+{
+    if (m_questions.isEmpty() || !m_finished) {
+        m_lastError = QStringLiteral("No completed quiz is available to retry.");
+        return false;
+    }
+
+    QList<DLQuizQuestion> questions = m_questions;
+    for (DLQuizQuestion& question : questions) {
+        question.selectedAnswer.clear();
+        question.isAnswered = false;
+        question.isCorrect = false;
+        question.feedback.clear();
+    }
+
+    start(m_activeQuizType, m_activeQuizTitle, m_groupId, questions);
+    qCInfo(dlQuiz) << "Restarted quiz session with question count" << questions.size();
+    return true;
+}
+
 void DLQuizSession::reset()
 {
     m_activeQuizType.clear();
@@ -197,6 +217,7 @@ QVariantMap DLQuizSession::resultToMap(const DLQuizResult& result) const
     map.insert(QStringLiteral("correct"), result.correct);
     map.insert(QStringLiteral("wrong"), result.wrong);
     map.insert(QStringLiteral("accuracy"), result.accuracy);
+    map.insert(QStringLiteral("scoreTier"), result.scoreTier);
     map.insert(QStringLiteral("groupId"), result.groupId);
     return map;
 }
@@ -212,6 +233,7 @@ DLQuizResult DLQuizSession::buildResult() const
     result.correct = m_correctAnswerCount;
     result.wrong = m_wrongAnswerCount;
     result.accuracy = answered > 0 ? qRound((m_correctAnswerCount * 100.0) / answered) : 0;
+    result.scoreTier = DLQuizResult::tierForAccuracy(result.accuracy);
     result.groupId = m_groupId;
     return result;
 }

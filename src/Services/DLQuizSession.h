@@ -18,6 +18,7 @@ public:
                const QString& quizTitle,
                const QString& groupSyncId,
                const QList<DLQuizQuestion>& questions);
+    bool restart();
     void reset();
 
     QString activeQuizType() const;

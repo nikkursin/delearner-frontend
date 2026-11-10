@@ -27,7 +27,10 @@ private slots:
     void defaultLaunchUsesAvailableQuestionCount();
     void customTranslationSetupFiltersAndDeduplicatesWords();
     void customTranslationSetupSupportsBothDirectionsAndOneQuestion();
+    void scoreTierBoundaries_data();
+    void scoreTierBoundaries();
     void translationSessionPresentsFourChoicesAndRecordsEachAnswerOnce();
+    void retryRestartsSameSessionWithoutDuplicatingStatistics();
     void translationSessionLeavesUnansweredQuestionUntouched();
     void customArticleSetupFiltersDeduplicatesAndSupportsPluralOnlyNouns();
     void articleSessionAcceptsCanonicalArticles_data();
@@ -287,6 +290,74 @@ void TestQuizService::translationSessionPresentsFourChoicesAndRecordsEachAnswerO
     QCOMPARE(result.value(QStringLiteral("answered")).toInt(), 2);
     QCOMPARE(result.value(QStringLiteral("correct")).toInt(), 1);
     QCOMPARE(result.value(QStringLiteral("wrong")).toInt(), 1);
+    QCOMPARE(result.value(QStringLiteral("accuracy")).toInt(), 50);
+    QCOMPARE(result.value(QStringLiteral("scoreTier")).toString(), QStringLiteral("good"));
+}
+
+void TestQuizService::scoreTierBoundaries_data()
+{
+    QTest::addColumn<int>("accuracy");
+    QTest::addColumn<QString>("expectedTier");
+
+    QTest::newRow("zero") << 0 << QStringLiteral("practice");
+    QTest::newRow("practice-upper-boundary") << 40 << QStringLiteral("practice");
+    QTest::newRow("good-lower-boundary") << 41 << QStringLiteral("good");
+    QTest::newRow("good-upper-boundary") << 80 << QStringLiteral("good");
+    QTest::newRow("excellent-lower-boundary") << 81 << QStringLiteral("excellent");
+    QTest::newRow("perfect") << 100 << QStringLiteral("excellent");
+}
+
+void TestQuizService::scoreTierBoundaries()
+{
+    QFETCH(int, accuracy);
+    QFETCH(QString, expectedTier);
+
+    QCOMPARE(DLQuizResult::tierForAccuracy(accuracy), expectedTier);
+}
+
+void TestQuizService::retryRestartsSameSessionWithoutDuplicatingStatistics()
+{
+    const QString wordId = insertWord(QStringLiteral("gehen"), QStringLiteral("go"));
+    QVERIFY(!wordId.isEmpty());
+
+    DLQuizService service(DLDatabaseManager::instance());
+    QVERIFY2(service.startTranslationQuiz(
+                 {},
+                 { QStringLiteral("Verb") },
+                 { QStringLiteral("learning") },
+                 1,
+                 QStringLiteral("native_to_german")),
+             qPrintable(service.lastError()));
+
+    const QVariantMap originalQuestion = service.session().currentQuestion();
+    service.session().submitAnswer(originalQuestion.value(QStringLiteral("answer")).toString());
+    QVERIFY(!service.session().nextQuestion());
+    QVERIFY(service.session().isFinished());
+
+    const DLWordReviewStats completedStats = DLReviewStatsRepository(DLDatabaseManager::instance()).fetchStats(wordId);
+    QCOMPARE(completedStats.correctAnswers, 1);
+    QCOMPARE(completedStats.wrongAnswers, 0);
+
+    QVERIFY2(service.retryQuiz(), qPrintable(service.lastError()));
+    QVERIFY(service.session().isActive());
+    QVERIFY(!service.session().isFinished());
+    const QVariantMap restartedProgress = service.session().progress();
+    QCOMPARE(restartedProgress.value(QStringLiteral("total")).toInt(), 1);
+    QCOMPARE(restartedProgress.value(QStringLiteral("answered")).toInt(), 0);
+    QCOMPARE(restartedProgress.value(QStringLiteral("correct")).toInt(), 0);
+    QCOMPARE(restartedProgress.value(QStringLiteral("wrong")).toInt(), 0);
+
+    const QVariantMap restartedQuestion = service.session().currentQuestion();
+    QCOMPARE(restartedQuestion.value(QStringLiteral("wordId")), originalQuestion.value(QStringLiteral("wordId")));
+    QCOMPARE(restartedQuestion.value(QStringLiteral("prompt")), originalQuestion.value(QStringLiteral("prompt")));
+    QCOMPARE(restartedQuestion.value(QStringLiteral("answer")), originalQuestion.value(QStringLiteral("answer")));
+    QCOMPARE(restartedQuestion.value(QStringLiteral("options")), originalQuestion.value(QStringLiteral("options")));
+    QVERIFY(!restartedQuestion.value(QStringLiteral("isAnswered")).toBool());
+    QVERIFY(restartedQuestion.value(QStringLiteral("selectedAnswer")).toString().isEmpty());
+
+    const DLWordReviewStats retriedStats = DLReviewStatsRepository(DLDatabaseManager::instance()).fetchStats(wordId);
+    QCOMPARE(retriedStats.correctAnswers, completedStats.correctAnswers);
+    QCOMPARE(retriedStats.wrongAnswers, completedStats.wrongAnswers);
 }
 
 void TestQuizService::translationSessionLeavesUnansweredQuestionUntouched()
