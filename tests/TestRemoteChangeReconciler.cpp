@@ -8,6 +8,7 @@
 #include "DLTestSupport.h"
 #include "Managers/DLDatabaseManager.h"
 #include "Repositories/DLGroupRepository.h"
+#include "Repositories/DLLearningDayRepository.h"
 #include "Repositories/DLReviewStatsRepository.h"
 #include "Repositories/DLWordRepository.h"
 #include "Sync/DLRemoteChangeReconciler.h"
@@ -24,6 +25,7 @@ private slots:
     void remoteGroupDeleteTombstonesGroupAndUnlinksWordsWithoutOutboxFeedback();
     void twoDeviceWordGroupCrudAndMembershipReconcilesBothDirections();
     void remoteReviewStatsPayloadReconcilesWithoutOutboxFeedback();
+    void remoteLearningDaysConvergeWithoutOutboxFeedbackAndRejectOtherAccount();
     void cursorAdvancesOnlyAfterWholeRemoteBatchApplies();
 
 private:
@@ -120,6 +122,25 @@ DLSyncEventEnvelope tombstoneEvent(const QString& entityType,
         entityId,
         DLTestSupport::testUserId(),
         deletedAt);
+    return event;
+}
+
+DLSyncEventEnvelope learningDayPayloadEvent(const QString& learningDayId,
+                                            const QString& activityDate,
+                                            const QString& completedAt,
+                                            const QString& ownerUserId = DLTestSupport::testUserId())
+{
+    DLSyncEventEnvelope event = baseEvent(
+        QStringLiteral("learning_day"), learningDayId, QStringLiteral("create"), completedAt);
+    event.payload = {
+        { QStringLiteral("id"), learningDayId },
+        { QStringLiteral("ownerUserId"), ownerUserId },
+        { QStringLiteral("activity_date"), activityDate },
+        { QStringLiteral("completed_at"), completedAt },
+        { QStringLiteral("timezone_offset_minutes"), 60 },
+        { QStringLiteral("created_at"), completedAt },
+        { QStringLiteral("updated_at"), completedAt }
+    };
     return event;
 }
 }
@@ -308,6 +329,45 @@ void TestRemoteChangeReconciler::remoteReviewStatsPayloadReconcilesWithoutOutbox
     QCOMPARE(stats.wrongAnswers, 2);
     QCOMPARE(stats.lastReviewedAt.toLongLong(), isoSeconds(reviewedAt));
     QCOMPARE(stats.intervalDays, 4);
+}
+
+void TestRemoteChangeReconciler::remoteLearningDaysConvergeWithoutOutboxFeedbackAndRejectOtherAccount()
+{
+    const QString firstId = QStringLiteral("8411a1aa-d70f-4428-b92e-e4dc7149e727");
+    const QString secondId = QStringLiteral("5d875e31-c646-47db-a22c-b5aa56c5f8f0");
+    const QDateTime clock = QDateTime::fromString(QStringLiteral("2026-11-10T21:15:00+01:00"), Qt::ISODate);
+
+    const DLSyncEventEnvelope firstDay = learningDayPayloadEvent(
+        firstId, QStringLiteral("2026-11-09"), QStringLiteral("2026-11-09T20:15:00Z"));
+    const DLSyncEventEnvelope sameDayReplay = learningDayPayloadEvent(
+        firstId, QStringLiteral("2026-11-09"), QStringLiteral("2026-11-09T20:15:00Z"));
+    const DLSyncEventEnvelope consecutiveDay = learningDayPayloadEvent(
+        secondId, QStringLiteral("2026-11-10"), QStringLiteral("2026-11-10T20:15:00Z"));
+
+    DLRemoteChangeReconciler reconciler(DLDatabaseManager::instance());
+    QString error;
+    QVERIFY2(reconciler.applyRemoteEventsAndAdvanceCursor(
+                 {firstDay, sameDayReplay, consecutiveDay}, 3, &error),
+             qPrintable(error));
+
+    QCOMPARE(DLDatabaseManager::instance().remoteCursor(), qint64(3));
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM learning_days;")), 2);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;")), 0);
+    DLLearningDayRepository learningDays(DLDatabaseManager::instance(), [clock] { return clock; });
+    QCOMPARE(learningDays.currentStreak(), 2);
+    QCOMPARE(learningDays.recentCompletedDates(),
+             QVariantList({QStringLiteral("2026-11-10"), QStringLiteral("2026-11-09")}));
+
+    const DLSyncEventEnvelope otherAccountDay = learningDayPayloadEvent(
+        QStringLiteral("ce7aaf80-c223-44a8-9e10-90ecbfcddfc0"),
+        QStringLiteral("2026-11-08"),
+        QStringLiteral("2026-11-08T20:15:00Z"),
+        QStringLiteral("04e45f2a-6676-4dc4-a38d-2b56e928a5ed"));
+    error.clear();
+    QVERIFY(!reconciler.applyRemoteEvent(otherAccountDay, &error));
+    QVERIFY2(error.contains(QStringLiteral("Learning-day payload violates immutable date, owner, timestamp, or timezone rules.")),
+             qPrintable(error));
+    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM learning_days;")), 2);
 }
 
 void TestRemoteChangeReconciler::cursorAdvancesOnlyAfterWholeRemoteBatchApplies()
