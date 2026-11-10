@@ -111,7 +111,9 @@ void TestLearningDayRepository::streakDerivationHandlesCalendarAndDaylightSaving
         QVERIFY2(repository.recordQuizCompletion(), qPrintable(DLDatabaseManager::instance().lastError()));
     }
     QCOMPARE(repository.currentStreak(), 3);
-    QCOMPARE(repository.streakState().value(QStringLiteral("completedToday")).toBool(), true);
+    const QVariantMap streakState = repository.streakState();
+    QCOMPARE(streakState.value(QStringLiteral("completedToday")).toBool(), true);
+    QCOMPARE(streakState.value(QStringLiteral("today")).toString(), QStringLiteral("2027-03-29"));
 }
 
 void TestLearningDayRepository::acknowledgementAdoptsCanonicalUuidByAccountAndDate()

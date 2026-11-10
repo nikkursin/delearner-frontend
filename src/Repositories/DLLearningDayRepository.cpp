@@ -149,7 +149,8 @@ QVariantMap DLLearningDayRepository::streakState(int recentDateLimit) const
     return {
         { QStringLiteral("currentStreak"), currentStreak() },
         { QStringLiteral("completedDates"), recentDates },
-        { QStringLiteral("completedToday"), recentDates.contains(today.toString(Qt::ISODate)) }
+        { QStringLiteral("completedToday"), recentDates.contains(today.toString(Qt::ISODate)) },
+        { QStringLiteral("today"), today.toString(Qt::ISODate) }
     };
 }
 

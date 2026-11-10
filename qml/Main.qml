@@ -89,6 +89,8 @@ App {
                    return onboardingPage
                case 14:
                    return groupDetailsPage
+               case 15:
+                   return homePage
                default:
                    return startupLoadingPage
                }
@@ -167,6 +169,14 @@ App {
 
               DLGroupDetailsPage {
                   groupId: appStateManager.selectedGroupId
+              }
+       }
+
+       Component {
+              id: homePage
+
+              DLHomePage {
+
               }
        }
 

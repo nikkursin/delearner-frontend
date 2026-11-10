@@ -155,4 +155,12 @@ if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
                 -platform offscreen)
     set_tests_properties(TestProfileUi PROPERTIES
         ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic")
+
+    add_test(NAME TestHomeUi
+        COMMAND "${DELEARNER_QMLTESTRUNNER}"
+                -import "${CMAKE_CURRENT_SOURCE_DIR}/qml/imports"
+                -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_Home.qml"
+                -platform offscreen)
+    set_tests_properties(TestHomeUi PROPERTIES
+        ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic")
 endif()

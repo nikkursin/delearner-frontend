@@ -30,6 +30,7 @@ private slots:
     void init();
     void cleanup();
 
+    void homeRouteCanBeSelected();
     void freshInstallRoutesToOnboardingWithoutOpeningDatabase();
     void onboardingCompletionPersistsAcrossLaunches();
     void unfinishedOnboardingReappears();
@@ -230,6 +231,13 @@ void TestAppStateAuthBootstrap::cleanup()
     } else {
         qunsetenv("DELEARNER_API_BASE_URL");
     }
+}
+
+void TestAppStateAuthBootstrap::homeRouteCanBeSelected()
+{
+    DLAppStateManager manager;
+    manager.goHomePage();
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::HomePage);
 }
 
 void TestAppStateAuthBootstrap::wordEditPreservesReviewStatistics()

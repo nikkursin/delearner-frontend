@@ -309,6 +309,7 @@ QString DLAppStateManager::accountEmail() const
 }
 
 void DLAppStateManager::goStartupLoadingPage() { navigateTo(StartupLoadingPage); }
+void DLAppStateManager::goHomePage() { navigateTo(HomePage); }
 void DLAppStateManager::goWordsPage() { navigateTo(WordsPage); }
 void DLAppStateManager::goWordDetails() { navigateTo(WordDetails); }
 

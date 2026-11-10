@@ -45,7 +45,8 @@ public:
         QuizResults,
         SettingsPage,
         OnboardingPage,
-        GroupDetailsPage
+        GroupDetailsPage,
+        HomePage
     };
 
     Q_ENUM(DLScreen)
@@ -68,6 +69,7 @@ public:
 
     Q_INVOKABLE bool finishOnboarding();
     Q_INVOKABLE void goStartupLoadingPage();
+    Q_INVOKABLE void goHomePage();
     Q_INVOKABLE void goWordsPage();
     Q_INVOKABLE void goWordDetails();
     Q_INVOKABLE void goAddEditWordPage();

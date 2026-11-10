@@ -1,0 +1,192 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtTest
+import "../../qml/Views"
+
+TestCase {
+    id: tests
+
+    name: "Home"
+    when: windowShown
+    width: 1024
+    height: 900
+    visible: true
+
+    property int profileCalls: 0
+
+    QtObject {
+        id: appStateManager
+
+        property string accountEmail: "nikyta.learner@example.com"
+        property string authState: "authenticated_session"
+        property string syncStatus: "Your changes are synchronized."
+        property string syncError: ""
+        property bool syncBusy: false
+        property var injectedStreakState: ({
+            currentStreak: 0,
+            completedDates: [],
+            completedToday: false,
+            today: "2026-11-10"
+        })
+
+        signal quizStateChanged()
+
+        function learningStreakState(recentDateLimit) {
+            return injectedStreakState
+        }
+
+        function goSettingsPage() { tests.profileCalls += 1 }
+        function goWordsPage() {}
+        function goGroupsPage() {}
+        function goAddEditWordPage() {}
+        function goQuizHomePage() {}
+    }
+
+    Component {
+        id: homeComponent
+        DLHomePage {}
+    }
+
+    function init() {
+        profileCalls = 0
+        appStateManager.accountEmail = "nikyta.learner@example.com"
+        appStateManager.authState = "authenticated_session"
+        appStateManager.syncStatus = "Your changes are synchronized."
+        appStateManager.syncError = ""
+        appStateManager.syncBusy = false
+        appStateManager.injectedStreakState = {
+            currentStreak: 0,
+            completedDates: [],
+            completedToday: false,
+            today: "2026-11-10"
+        }
+    }
+
+    function createHome(width, height, state) {
+        appStateManager.injectedStreakState = state
+        var page = createTemporaryObject(homeComponent, tests, {
+            width: width,
+            height: height
+        })
+        verify(page !== null)
+        wait(30)
+        return page
+    }
+
+    function stateFor(streak, completedToday) {
+        var completedDates = []
+        for (var offset = completedToday ? 0 : 1;
+             completedDates.length < Math.min(streak, 32);
+             ++offset) {
+            var date = new Date(Date.UTC(2026, 10, 10 - offset))
+            completedDates.push(date.toISOString().slice(0, 10))
+        }
+        return {
+            currentStreak: streak,
+            completedDates: completedDates,
+            completedToday: completedToday,
+            today: "2026-11-10"
+        }
+    }
+
+    function test_truthfulStateVariants() {
+        var zeroPage = createHome(393, 852, stateFor(0, false))
+        compare(findChild(zeroPage, "homeStreakCount").text, "0 day streak")
+        compare(findChild(zeroPage, "homeStreakEyebrow").text, "READY WHEN YOU ARE")
+        verify(findChild(zeroPage, "homeStreakSupport").text.indexOf("begin") >= 0)
+        zeroPage.destroy()
+
+        var activePage = createHome(393, 852, stateFor(2, true))
+        compare(findChild(activePage, "homeStreakEyebrow").text, "NICE WORK TODAY")
+        compare(findChild(activePage, "homeStreakSupport").text,
+                "Today's learning day is complete.")
+        activePage.destroy()
+
+        var atRiskPage = createHome(393, 852, stateFor(7, false))
+        compare(findChild(atRiskPage, "homeStreakEyebrow").text, "KEEP SHOWING UP")
+        verify(findChild(atRiskPage, "homeStreakSupport").text.indexOf("keep your streak") >= 0)
+    }
+
+    function test_recentDatesComeFromInjectedState() {
+        var page = createHome(393, 852, {
+            currentStreak: 2,
+            completedDates: ["2026-11-10", "2026-11-08"],
+            completedToday: true,
+            today: "2026-11-10"
+        })
+
+        compare(findChild(page, "homeDateLabel_2026-11-04").text, "4")
+        compare(findChild(page, "homeDateLabel_2026-11-10").text, "10")
+        compare(findChild(page, "homeDateState_2026-11-10").color, "#1d1d1d")
+        compare(findChild(page, "homeDateState_2026-11-08").color, "#1d1d1d")
+        compare(findChild(page, "homeDateState_2026-11-09").color, "#f2f2f2")
+    }
+
+    function test_dogCompositionAcrossRequiredStreaks_data() {
+        return [
+            { tag: "one", streak: 1, secondRow: false },
+            { tag: "two", streak: 2, secondRow: false },
+            { tag: "seven", streak: 7, secondRow: false },
+            { tag: "eight", streak: 8, secondRow: true },
+            { tag: "long", streak: 30, secondRow: true }
+        ]
+    }
+
+    function test_dogCompositionAcrossRequiredStreaks(data) {
+        var page = createHome(393, 852, stateFor(data.streak, true))
+        var dog = findChild(page, "streakDog")
+        var firstRow = findChild(page, "streakDogRow0")
+        var tail = findChild(page, "streakDogTail0")
+        var face = findChild(page, "streakDogFace0")
+        var middle = findChild(page, "streakDogMiddle0")
+
+        compare(findChild(page, "homeStreakCount").text, data.streak + " day streak")
+        verify(dog !== null)
+        verify(firstRow.width <= dog.width + 0.5)
+        compare(tail.width, dog.tailWidth)
+        compare(face.width, dog.faceWidth)
+        compare(middle.fillMode, Image.TileHorizontally)
+        compare(findChild(page, "streakDogRow1") !== null, data.secondRow)
+        if (data.secondRow)
+            verify(findChild(page, "streakDogRow1").width <= dog.width + 0.5)
+    }
+
+    function test_phoneTabletLayoutAndAccessibility_data() {
+        return [
+            { tag: "small-phone", width: 360, height: 720 },
+            { tag: "phone", width: 393, height: 852 },
+            { tag: "tablet", width: 1024, height: 768 }
+        ]
+    }
+
+    function test_phoneTabletLayoutAndAccessibility(data) {
+        var page = createHome(data.width, data.height, stateFor(8, false))
+        var card = findChild(page, "homeStreakCard")
+        var profile = findChild(page, "homeProfileAffordance")
+        var flickable = findChild(page, "pageFlickable")
+
+        tryVerify(function() { return card.width > 0 })
+        verify(card.width <= 760)
+        verify(card.width <= data.width - (2 * page.pagePadding) + 1)
+        verify(card.height > 0)
+        verify(flickable.contentWidth <= flickable.width + 0.5)
+        compare(profile.Accessible.name,
+                "Open Profile for nikyta.learner@example.com")
+        compare(findChild(page, "homeGreeting").Accessible.name,
+                "Hi, Nikyta learner")
+
+        mouseClick(profile, profile.width / 2, profile.height / 2)
+        compare(profileCalls, 1)
+    }
+
+    function test_offlineCopyDoesNotImplyLocalFailure() {
+        appStateManager.syncError = "Network unavailable"
+        var page = createHome(393, 852, stateFor(1, false))
+        var status = findChild(page, "homeStorageStatus").text
+
+        verify(status.indexOf("safe on this device") >= 0)
+        verify(status.indexOf("retry") >= 0)
+        verify(status.indexOf("lost") < 0)
+    }
+}
