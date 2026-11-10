@@ -10,25 +10,21 @@ DLAppPage {
 
     title: ""
     showHeader: false
-    activeTab: "quiz"
-    pageBackground: "#ffffff"
-    pagePadding: 20
+    showBottomNavigation: false
+    pageBackground: "#f5f5f5"
+    pagePadding: 15
     pageTopPadding: 0
-    pageBottomPadding: 24
+    pageBottomPadding: 20
 
     property var question: ({})
     property var progress: ({})
     property string errorMessage: ""
 
-    readonly property color accent: "#007aff"
-    readonly property color accentSoft: Qt.rgba(0 / 255, 122 / 255, 255 / 255, 0.10)
-    readonly property color accentTrack: Qt.rgba(0 / 255, 122 / 255, 255 / 255, 0.16)
-    readonly property color optionBg: "#f5f5f7"
-    readonly property color green: "#34c759"
-    readonly property color greenText: "#168a35"
-    readonly property color greenSoft: Qt.rgba(52 / 255, 199 / 255, 89 / 255, 0.15)
-    readonly property color red: "#ff3b30"
-    readonly property color redSoft: Qt.rgba(255 / 255, 59 / 255, 48 / 255, 0.13)
+    readonly property color ink: "#4b4b4b"
+    readonly property color lineColor: "#dddddd"
+    readonly property color success: "#22b744"
+    readonly property color error: "#ff493d"
+    readonly property color continueColor: "#929090"
 
     Component.onCompleted: refreshQuizState()
 
@@ -47,6 +43,10 @@ DLAppPage {
     }
 
     function submitAnswer(answer) {
+        if (Boolean(question.isAnswered)) {
+            return;
+        }
+
         question = appStateManager.submitQuizAnswer(answer);
         progress = appStateManager.quizProgress();
         errorMessage = appStateManager.lastError || "";
@@ -62,112 +62,100 @@ DLAppPage {
         appStateManager.goQuizHomePage();
     }
 
-    function optionTextColor(option) {
-        if (Boolean(question.isAnswered) && question.answer === option) {
-            return greenText;
-        }
-
-        if (Boolean(question.isAnswered) && question.selectedAnswer === option && question.answer !== option) {
-            return red;
-        }
-
-        return root.textMain;
-    }
-
-    function optionBackground(option) {
-        if (Boolean(question.isAnswered) && question.answer === option) {
-            return greenSoft;
-        }
-
-        if (Boolean(question.isAnswered) && question.selectedAnswer === option && question.answer !== option) {
-            return redSoft;
-        }
-
-        return optionBg;
-    }
-
-    function optionBorder(option) {
-        if (Boolean(question.isAnswered) && question.answer === option) {
-            return green;
-        }
-
-        if (Boolean(question.isAnswered) && question.selectedAnswer === option && question.answer !== option) {
-            return red;
-        }
-
-        return "transparent";
-    }
-
     function progressRatio() {
-        return Math.max(0, Math.min(1, Number(root.progress.percent || 0) / 100));
+        var total = Number(progress.total || 0);
+        var number = Number(progress.number || 0);
+        return total > 0 ? Math.max(0, Math.min(1, number / total)) : 0;
+    }
+
+    function optionOutline(option) {
+        if (!Boolean(question.isAnswered)) {
+            return "transparent";
+        }
+
+        if (question.answer === option) {
+            return success;
+        }
+
+        return question.selectedAnswer === option ? error : lineColor;
     }
 
     QuizHeader {
-        titleText: "Translation Quiz"
-        subtitleText: root.question.instruction || "Select the translation"
+        titleText: "Translation"
     }
 
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 24
+        Layout.topMargin: 12
         spacing: 0
 
-        ProgressBlock {
-            accentColor: root.accent
-            trackColor: root.accentTrack
-        }
+        ProgressBlock {}
 
-        QuestionCard {
-            Layout.topMargin: 20
-            promptText: root.question.instruction || "Select the translation"
-            wordText: root.question.prompt || ""
-            cardColor: root.accentSoft
+        Text {
+            objectName: "translationQuizPrompt"
+
+            Layout.fillWidth: true
+            Layout.topMargin: Math.max(34, Math.min(58, root.height * 0.075))
+            text: root.question.prompt || ""
+            color: root.ink
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            font.pixelSize: 25
+            font.weight: Font.DemiBold
         }
 
         Text {
             visible: root.errorMessage.length > 0
             Layout.fillWidth: true
-            Layout.topMargin: 14
+            Layout.topMargin: 12
             text: root.errorMessage
-            color: root.red
-            wrapMode: Text.WordWrap
+            color: root.error
             horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: 14
+            wrapMode: Text.WordWrap
+            font.pixelSize: 13
             font.weight: Font.DemiBold
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 18
-            spacing: 10
+            Layout.topMargin: Math.max(36, Math.min(54, root.height * 0.065))
+            spacing: 7
 
             Repeater {
                 model: root.question.options || []
 
-                delegate: AnswerRow {
+                delegate: TranslationOption {
                     required property string modelData
 
                     text: modelData
+                    outlineColor: root.optionOutline(modelData)
                     enabled: !Boolean(root.question.isAnswered)
-                    textColor: root.optionTextColor(modelData)
-                    fillColor: root.optionBackground(modelData)
-                    outlineColor: root.optionBorder(modelData)
-                    outlined: Boolean(root.question.isAnswered) && (root.question.answer === modelData || root.question.selectedAnswer === modelData)
                     onClicked: root.submitAnswer(modelData)
                 }
             }
         }
 
-        FeedbackBlock {
+        Text {
+            objectName: "translationQuizFeedback"
+
             visible: Boolean(root.question.isAnswered)
-            Layout.topMargin: 18
-            correct: Boolean(root.question.isCorrect)
-            message: root.question.feedback || ""
+            Layout.fillWidth: true
+            Layout.topMargin: 14
+            text: root.question.feedback || ""
+            color: root.question.isCorrect ? root.success : root.error
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
         }
 
         ContinueButton {
+            objectName: "translationQuizContinue"
+
             visible: Boolean(root.question.isAnswered)
-            Layout.topMargin: 16
+            Layout.topMargin: 14
             text: (root.progress.number || 0) >= (root.progress.total || 0) ? "Show Results" : "Next Question"
             onClicked: root.continueQuiz()
         }
@@ -177,67 +165,38 @@ DLAppPage {
         id: quizHeader
 
         property string titleText: ""
-        property string subtitleText: ""
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 70
+        Layout.preferredHeight: 58
 
         Button {
-            id: backButton
+            objectName: "translationQuizBack"
 
             anchors {
                 left: parent.left
                 verticalCenter: parent.verticalCenter
             }
-            width: 44
-            height: 44
+            width: 34
+            height: 42
             onClicked: root.exitQuiz()
 
-            contentItem: Item {
-                IconImage {
-                    anchors.centerIn: parent
-                    source: Qt.resolvedUrl("../../assets/icons/back_arrow_icon.svg")
-                    width: 18
-                    height: 28
-                    color: root.accent
-                }
+            contentItem: IconImage {
+                anchors.centerIn: parent
+                source: Qt.resolvedUrl("../../assets/icons/back_arrow_icon.svg")
+                width: 12
+                height: 18
+                color: "#1e1e1e"
             }
 
-            background: Rectangle {
-                radius: 14
-                color: root.accentSoft
-                border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.24)
-                border.width: 1
-            }
+            background: Item {}
         }
 
-        Column {
-            anchors {
-                left: backButton.right
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-                leftMargin: 12
-            }
-            spacing: 2
-
-            Text {
-                width: parent.width
-                text: quizHeader.titleText
-                color: root.textMain
-                font.pixelSize: 24
-                font.weight: Font.ExtraBold
-                elide: Text.ElideRight
-            }
-
-            Text {
-                width: parent.width
-                text: quizHeader.subtitleText
-                color: root.textMuted
-                font.pixelSize: 13
-                wrapMode: Text.WordWrap
-                maximumLineCount: 1
-                elide: Text.ElideRight
-            }
+        Text {
+            anchors.centerIn: parent
+            text: quizHeader.titleText
+            color: "#151515"
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
         }
 
         Rectangle {
@@ -247,111 +206,73 @@ DLAppPage {
                 bottom: parent.bottom
             }
             height: 1
-            color: "#ececec"
+            color: root.lineColor
         }
     }
 
     component ProgressBlock: ColumnLayout {
-        id: progressBlock
-
-        property color accentColor: root.accent
-        property color trackColor: root.accentTrack
-
         Layout.fillWidth: true
-        spacing: 10
+        spacing: 4
 
         Rectangle {
+            objectName: "translationQuizProgressTrack"
+
             Layout.fillWidth: true
-            Layout.preferredHeight: 8
-            radius: 4
-            color: progressBlock.trackColor
+            Layout.preferredHeight: 4
+            radius: 2
+            color: "#d9d9d9"
             clip: true
 
             Rectangle {
+                objectName: "translationQuizProgressFill"
+
                 anchors {
                     left: parent.left
                     top: parent.top
                     bottom: parent.bottom
                 }
                 width: parent.width * root.progressRatio()
-                radius: 4
-                color: progressBlock.accentColor
+                radius: 2
+                color: "#303030"
+
+                Behavior on width {
+                    NumberAnimation {
+                        duration: 120
+                        easing.type: Easing.OutCubic
+                    }
+                }
             }
         }
 
         Text {
+            objectName: "translationQuizProgressText"
+
             Layout.fillWidth: true
-            text: "QUESTION " + (root.progress.number || 0) + " OF " + (root.progress.total || 0)
-            color: root.textMuted
+            text: (root.progress.number || 0) + " of " + (root.progress.total || 0)
+            color: "#8e8e8e"
             horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: 13
-            font.weight: Font.Bold
+            font.pixelSize: 8
         }
     }
 
-    component QuestionCard: Rectangle {
-        id: questionCard
-
-        property string promptText: ""
-        property string wordText: ""
-        property color cardColor: root.accentSoft
-
-        Layout.fillWidth: true
-        Layout.preferredHeight: Math.max(118, questionContent.implicitHeight + 34)
-        radius: 18
-        color: questionCard.cardColor
-
-        ColumnLayout {
-            id: questionContent
-
-            anchors.centerIn: parent
-            width: parent.width - 36
-            spacing: 10
-
-            Text {
-                Layout.fillWidth: true
-                text: questionCard.promptText
-                color: root.textMuted
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: questionCard.wordText
-                color: root.textMain
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                lineHeight: 0.94
-                font.pixelSize: 32
-                font.weight: Font.ExtraBold
-            }
-        }
-    }
-
-    component AnswerRow: Button {
+    component TranslationOption: Button {
         id: optionButton
 
-        property color textColor: root.textMain
-        property color fillColor: root.optionBg
+        objectName: "translationOption_" + text
+
         property color outlineColor: "transparent"
-        property bool outlined: false
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 54
-        font.pixelSize: 16
-        font.weight: Font.DemiBold
+        Layout.preferredHeight: 36
+        opacity: 1
+        font.pixelSize: 13
+        font.weight: Font.Medium
 
         contentItem: Text {
-            anchors.fill: parent
-            leftPadding: 16
-            rightPadding: 16
+            leftPadding: 14
+            rightPadding: 14
             text: optionButton.text
-            color: optionButton.textColor
+            color: "#151515"
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             wrapMode: Text.WordWrap
@@ -361,33 +282,16 @@ DLAppPage {
         }
 
         background: Rectangle {
-            radius: 16
-            color: optionButton.fillColor
+            radius: 9
+            color: "#ffffff"
             border.color: optionButton.outlineColor
-            border.width: optionButton.outlined ? 2 : 0
-        }
-    }
+            border.width: optionButton.outlineColor === "transparent" ? 0 : 1
 
-    component FeedbackBlock: Rectangle {
-        property bool correct: false
-        property string message: ""
-
-        Layout.fillWidth: true
-        Layout.preferredHeight: Math.max(48, feedbackText.implicitHeight + 22)
-        radius: 16
-        color: correct ? root.greenSoft : root.redSoft
-
-        Text {
-            id: feedbackText
-
-            anchors.centerIn: parent
-            width: parent.width - 28
-            text: parent.message
-            color: parent.correct ? root.greenText : root.red
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            font.pixelSize: 15
-            font.weight: Font.DemiBold
+            Behavior on border.color {
+                ColorAnimation {
+                    duration: 120
+                }
+            }
         }
     }
 
@@ -395,22 +299,21 @@ DLAppPage {
         id: continueButton
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 54
-        font.pixelSize: 17
-        font.weight: Font.Bold
+        Layout.preferredHeight: 42
+        font.pixelSize: 13
+        font.weight: Font.Medium
 
         contentItem: Text {
             text: continueButton.text
-            color: "white"
+            color: "#ffffff"
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             font: continueButton.font
-            elide: Text.ElideRight
         }
 
         background: Rectangle {
-            radius: 16
-            color: root.accent
+            radius: 12
+            color: root.continueColor
         }
     }
 }

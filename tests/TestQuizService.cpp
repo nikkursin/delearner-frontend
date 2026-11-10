@@ -27,6 +27,8 @@ private slots:
     void defaultLaunchUsesAvailableQuestionCount();
     void customTranslationSetupFiltersAndDeduplicatesWords();
     void customTranslationSetupSupportsBothDirectionsAndOneQuestion();
+    void translationSessionPresentsFourChoicesAndRecordsEachAnswerOnce();
+    void translationSessionLeavesUnansweredQuestionUntouched();
     void customArticleSetupFiltersDeduplicatesAndSupportsPluralOnlyNouns();
     void articleSessionAcceptsCanonicalArticles_data();
     void articleSessionAcceptsCanonicalArticles();
@@ -215,6 +217,97 @@ void TestQuizService::customTranslationSetupSupportsBothDirectionsAndOneQuestion
     QCOMPARE(question.value(QStringLiteral("answer")).toString(), QStringLiteral("gehen"));
     QCOMPARE(question.value(QStringLiteral("instruction")).toString(), QStringLiteral("Choose the German translation."));
     QCOMPARE(question.value(QStringLiteral("options")).toList().size(), 1);
+}
+
+void TestQuizService::translationSessionPresentsFourChoicesAndRecordsEachAnswerOnce()
+{
+    QVERIFY(!insertWord(QStringLiteral("gehen"), QStringLiteral("go")).isEmpty());
+    QVERIFY(!insertWord(QStringLiteral("kommen"), QStringLiteral("come")).isEmpty());
+    QVERIFY(!insertWord(QStringLiteral("sehen"), QStringLiteral("see")).isEmpty());
+    QVERIFY(!insertWord(QStringLiteral("machen"), QStringLiteral("make")).isEmpty());
+
+    DLQuizService service(DLDatabaseManager::instance());
+    QVERIFY2(service.startTranslationQuiz(
+                 {},
+                 { QStringLiteral("Verb") },
+                 { QStringLiteral("learning") },
+                 2,
+                 QStringLiteral("german_to_native")),
+             qPrintable(service.lastError()));
+
+    const QVariantMap firstQuestion = service.session().currentQuestion();
+    QCOMPARE(firstQuestion.value(QStringLiteral("options")).toList().size(), 4);
+    const QString firstWordId = firstQuestion.value(QStringLiteral("wordId")).toString();
+    const QString firstAnswer = firstQuestion.value(QStringLiteral("answer")).toString();
+
+    const QVariantMap firstSubmission = service.session().submitAnswer(firstAnswer);
+    QVERIFY(firstSubmission.value(QStringLiteral("isCorrect")).toBool());
+    QCOMPARE(service.session().progress().value(QStringLiteral("number")).toInt(), 1);
+    QCOMPARE(service.session().progress().value(QStringLiteral("answered")).toInt(), 1);
+
+    const QVariantMap duplicateSubmission = service.session().submitAnswer(QStringLiteral("not the answer"));
+    QCOMPARE(duplicateSubmission.value(QStringLiteral("selectedAnswer")).toString(), firstAnswer);
+    QCOMPARE(service.session().progress().value(QStringLiteral("answered")).toInt(), 1);
+    const DLWordReviewStats firstStats = DLReviewStatsRepository(DLDatabaseManager::instance()).fetchStats(firstWordId);
+    QCOMPARE(firstStats.correctAnswers, 1);
+    QCOMPARE(firstStats.wrongAnswers, 0);
+
+    QVERIFY(service.session().nextQuestion());
+    QCOMPARE(service.session().progress().value(QStringLiteral("number")).toInt(), 2);
+    QCOMPARE(service.session().progress().value(QStringLiteral("answered")).toInt(), 1);
+
+    const QVariantMap secondQuestion = service.session().currentQuestion();
+    QCOMPARE(secondQuestion.value(QStringLiteral("options")).toList().size(), 4);
+    const QString secondWordId = secondQuestion.value(QStringLiteral("wordId")).toString();
+    const QString secondAnswer = secondQuestion.value(QStringLiteral("answer")).toString();
+    const QStringList secondOptions = secondQuestion.value(QStringLiteral("options")).toStringList();
+    QString wrongAnswer;
+    for (const QString& option : secondOptions) {
+        if (option != secondAnswer) {
+            wrongAnswer = option;
+            break;
+        }
+    }
+    QVERIFY(!wrongAnswer.isEmpty());
+
+    const QVariantMap wrongSubmission = service.session().submitAnswer(wrongAnswer);
+    QVERIFY(!wrongSubmission.value(QStringLiteral("isCorrect")).toBool());
+    QCOMPARE(wrongSubmission.value(QStringLiteral("feedback")).toString(),
+             QStringLiteral("Correct answer: %1").arg(secondAnswer));
+    service.session().submitAnswer(secondAnswer);
+
+    const DLWordReviewStats secondStats = DLReviewStatsRepository(DLDatabaseManager::instance()).fetchStats(secondWordId);
+    QCOMPARE(secondStats.correctAnswers, 0);
+    QCOMPARE(secondStats.wrongAnswers, 1);
+    QCOMPARE(service.session().progress().value(QStringLiteral("answered")).toInt(), 2);
+
+    QVERIFY(!service.session().nextQuestion());
+    QVERIFY(service.session().isFinished());
+    const QVariantMap result = service.session().result();
+    QCOMPARE(result.value(QStringLiteral("answered")).toInt(), 2);
+    QCOMPARE(result.value(QStringLiteral("correct")).toInt(), 1);
+    QCOMPARE(result.value(QStringLiteral("wrong")).toInt(), 1);
+}
+
+void TestQuizService::translationSessionLeavesUnansweredQuestionUntouched()
+{
+    const QString wordId = insertWord(QStringLiteral("gehen"), QStringLiteral("go"));
+    QVERIFY(!wordId.isEmpty());
+
+    DLQuizService service(DLDatabaseManager::instance());
+    QVERIFY2(service.startTranslationQuiz(
+                 {},
+                 { QStringLiteral("Verb") },
+                 { QStringLiteral("learning") },
+                 1,
+                 QStringLiteral("german_to_native")),
+             qPrintable(service.lastError()));
+
+    service.resetQuiz();
+    const DLWordReviewStats stats = DLReviewStatsRepository(DLDatabaseManager::instance()).fetchStats(wordId);
+    QCOMPARE(stats.correctAnswers, 0);
+    QCOMPARE(stats.wrongAnswers, 0);
+    QVERIFY(!stats.lastReviewedAt.isValid() || stats.lastReviewedAt.isNull());
 }
 
 void TestQuizService::customArticleSetupFiltersDeduplicatesAndSupportsPluralOnlyNouns()

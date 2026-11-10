@@ -70,6 +70,13 @@ add_test(
             -P ${CMAKE_CURRENT_SOURCE_DIR}/TestArticleQuizSessionUi.cmake
 )
 
+add_test(
+    NAME TestTranslationQuizSessionUi
+    COMMAND "${CMAKE_COMMAND}"
+            -DTRANSLATION_SESSION_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLTranslationQuizSessionPage.qml
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/TestTranslationQuizSessionUi.cmake
+)
+
 find_program(PYTHON3_EXECUTABLE python3)
 get_filename_component(DELEARNER_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 if(TARGET TestSyncEventSerializer)
