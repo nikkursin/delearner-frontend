@@ -1156,6 +1156,11 @@ bool DLDatabaseManager::stageExistingSyncableStateForInitialSync()
     });
 }
 
+int DLDatabaseManager::pendingSyncOutboxCount()
+{
+    return selectInt(QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;"), {}, -1);
+}
+
 bool DLDatabaseManager::recordSyncOutboxEvent(QSqlDatabase& db, QString* error, DLSyncEventEnvelope event)
 {
     if (QUuid(m_syncUserId).isNull() || QUuid(m_syncDeviceId).isNull()) {

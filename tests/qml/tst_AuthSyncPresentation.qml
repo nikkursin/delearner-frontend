@@ -15,6 +15,9 @@ TestCase {
         property string authState: "bootstrapping"
         property bool authBusy: false
         property string lastError: ""
+        property string accountEmail: "learner@example.com"
+        function signIn(email, password) {}
+        function registerAccount(email, password) {}
     }
     Component { id: startup; DLStartupLoadingPage { width: 393; height: 852 } }
     Component { id: auth; DLAuthPage { width: 393; height: 852 } }
@@ -44,5 +47,16 @@ TestCase {
         compare(password.enabled, true)
         compare(error.visible, true)
         compare(error.text, appStateManager.lastError)
+    }
+    function test_recoveryModeUsesSameAccountLanguage() {
+        appStateManager.authState = "reauthentication_required"
+        appStateManager.authBusy = false
+        appStateManager.lastError = ""
+        var page = createTemporaryObject(auth, testCase)
+        compare(findChild(page, "authGuidance").text,
+                "Your sign-in expired. Your changes are saved on this device. Sign in again to sync.")
+        compare(findChild(page, "authEmail").text, appStateManager.accountEmail)
+        compare(findChild(page, "authSignIn").text, "Sign in again")
+        compare(findChild(page, "authCreateAccount").visible, false)
     }
 }

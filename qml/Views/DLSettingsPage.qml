@@ -110,6 +110,31 @@ DLAppPage {
         }
     }
 
+    DLCustomPopup {
+        id: signOutDialog
+        objectName: "signOutConfirmation"
+
+        titleText: "Sign out?"
+        messageText: "This removes this account and its cached data from this device. It does not delete your account or data on other devices."
+        primaryText: "Sign out"
+        secondaryText: "Cancel"
+        destructive: true
+        cardBg: root.cardBg
+        fieldBg: root.fieldBg
+        textMain: root.textMain
+        textMuted: root.textMuted
+        line: root.line
+        primaryColor: root.blue
+        destructiveColor: root.red
+
+        onPrimaryClicked: {
+            signOutDialog.close()
+            if (!appStateManager.signOut()) {
+                root.showStatus(appStateManager.lastError || "Could not sign out safely.", true)
+            }
+        }
+    }
+
     Item {
         Layout.fillWidth: true
         Layout.preferredHeight: 92
@@ -207,6 +232,28 @@ DLAppPage {
             busy: appStateManager.syncBusy
         }
 
+        Text {
+            objectName: "reauthenticationMessage"
+            visible: appStateManager.authState === "reauthentication_required"
+            Layout.fillWidth: true
+            text: "Your sign-in expired. Your changes are saved on this device. Sign in again to sync."
+            color: root.textMuted
+            font.pixelSize: 14
+            wrapMode: Text.WordWrap
+        }
+
+        ActionRow {
+            objectName: "signInAgainAction"
+            visible: appStateManager.authState === "reauthentication_required"
+            label: "Sign in again"
+            value: "Resume sync for this account"
+            iconText: "IN"
+            buttonText: "Sign in again"
+
+            enabled: !appStateManager.authBusy
+            onTriggered: appStateManager.beginReauthentication()
+        }
+
         ActionRow {
             label: "Manual sync"
             value: "Diagnostic fallback"
@@ -215,6 +262,25 @@ DLAppPage {
 
             enabled: !appStateManager.syncBusy
             onTriggered: appStateManager.requestManualSync()
+        }
+    }
+
+
+    SettingsSectionCard {
+        title: "Account"
+
+        ActionRow {
+            objectName: "signOutAction"
+            label: "Sign out"
+            value: "Remove this account from this device"
+            iconText: "OUT"
+            buttonText: "Sign out"
+            buttonColor: root.red
+            iconColor: root.red
+            iconBackground: root.redSoft
+
+            enabled: !appStateManager.authBusy && !appStateManager.syncBusy
+            onTriggered: signOutDialog.open()
         }
     }
 

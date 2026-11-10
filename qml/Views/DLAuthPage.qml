@@ -5,6 +5,9 @@ import QtQuick.Layouts
 Page {
     id: root
 
+    readonly property bool recoveryMode: appStateManager
+                                         && appStateManager.authState === "reauthentication_required"
+
     readonly property color bg: "#f6f7fb"
     readonly property color textMain: "#111827"
     readonly property color textMuted: "#6b7280"
@@ -32,15 +35,18 @@ Page {
 
         Text {
             Layout.fillWidth: true
-            text: "Sign in"
+            text: root.recoveryMode ? "Sign in again" : "Sign in"
             color: root.textMain
             font.pixelSize: 28
             font.weight: Font.Bold
         }
 
         Text {
+            objectName: "authGuidance"
             Layout.fillWidth: true
-            text: "An account and internet connection are required for your first sign-in. After that, your vocabulary is available offline."
+            text: root.recoveryMode
+                  ? "Your sign-in expired. Your changes are saved on this device. Sign in again to sync."
+                  : "An account and internet connection are required for your first sign-in. After that, your vocabulary is available offline."
             color: root.textMuted
             font.pixelSize: 14
             wrapMode: Text.WordWrap
@@ -51,6 +57,7 @@ Page {
             objectName: "authEmail"
             Layout.fillWidth: true
             placeholderText: "Email"
+            text: root.recoveryMode && appStateManager ? appStateManager.accountEmail : ""
             inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
             enabled: !appStateManager || !appStateManager.authBusy
         }
@@ -69,15 +76,20 @@ Page {
             spacing: 10
 
             Button {
+                objectName: "authSignIn"
                 Layout.fillWidth: true
-                text: appStateManager && appStateManager.authBusy ? "Signing in..." : "Sign in"
+                text: appStateManager && appStateManager.authBusy
+                      ? "Signing in..."
+                      : (root.recoveryMode ? "Sign in again" : "Sign in")
                 enabled: !appStateManager || !appStateManager.authBusy
                 onClicked: if (appStateManager) appStateManager.signIn(emailField.text, passwordField.text)
             }
 
             Button {
+                objectName: "authCreateAccount"
                 Layout.fillWidth: true
                 text: "Create account"
+                visible: !root.recoveryMode
                 enabled: !appStateManager || !appStateManager.authBusy
                 onClicked: if (appStateManager) appStateManager.registerAccount(emailField.text, passwordField.text)
             }

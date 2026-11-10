@@ -58,17 +58,21 @@ public:
 public slots:
     void signIn(const QString& email, const QString& password);
     void registerAccount(const QString& email, const QString& password);
+    void signOut();
     void recordOnlineSessionRejected();
 
 signals:
     void authSucceeded();
     void authFailed(const QString& message);
+    void signOutSucceeded();
+    void signOutFailed(const QString& message);
 
 private:
     void submitEmailPassword(const QString& path, const QString& email, const QString& password);
     void handleAuthReply(QNetworkReply* reply, const QString& email, const QString& operation);
     void registerAuthenticatedDevice(const DLAuthSession& session);
     void handleDeviceRegistrationReply(QNetworkReply* reply, DLAuthSession session);
+    void handleSignOutReply(QNetworkReply* reply);
     QString defaultDeviceDisplayName() const;
     void setLastError(const QString& error);
     void resetNetworkDiagnostics();

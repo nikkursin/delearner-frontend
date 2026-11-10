@@ -31,6 +31,14 @@ set(required_unrelated_settings
     "appStateManager.syncBusy"
     "requestManualSync"
     "Danger zone"
+    "Account"
+    "Sign out"
+    "signOutConfirmation"
+    "appStateManager.signOut()"
+    "Sign in again"
+    "reauthentication_required"
+    "appStateManager.beginReauthentication()"
+    "Your sign-in expired. Your changes are saved on this device. Sign in again to sync."
 )
 
 foreach(marker IN LISTS required_unrelated_settings)

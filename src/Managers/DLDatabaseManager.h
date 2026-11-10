@@ -53,6 +53,7 @@ public:
     void clearSyncContext();
     bool hasSyncContext() const;
     bool stageExistingSyncableStateForInitialSync();
+    int pendingSyncOutboxCount();
     bool recordSyncOutboxEvent(QSqlDatabase& db, QString* error, DLSyncEventEnvelope event);
     bool recordSyncOutboxSendAttempt(const QString& eventId,
                                      qint64 nextAttemptAfter = 0,

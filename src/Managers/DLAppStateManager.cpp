@@ -44,6 +44,10 @@ void DLAppStateManager::init(const QString& databasePath)
         hasLocalDatabase && !m_authService->hasPriorSuccessfulAuthentication();
     connect(m_authService.get(), &DLClientAuthService::authSucceeded, this, [this]() {
         qCInfo(dlAuth) << "authenticated_startup_auth_result" << "success=1";
+        if (m_recoveryInProgress) {
+            qCInfo(dlAuth) << "same_account_validation_result" << "outcome=success";
+        }
+        m_recoveryInProgress = false;
         const bool requiresFreshBootstrap = !QFileInfo::exists(m_databasePath);
         setAuthState(QStringLiteral("authenticated_session"));
         if (!openFreeCore()) {
@@ -86,8 +90,22 @@ void DLAppStateManager::init(const QString& databasePath)
                                                                ? QStringLiteral("none") : m_authService->lastBackendErrorCode());
         setAuthBusy(false);
         setLastError(message);
-        setAuthState(QStringLiteral("authentication_required"));
+        if (m_recoveryInProgress) {
+            qCWarning(dlAuth) << "same_account_validation_result" << "outcome=failure";
+            m_recoveryInProgress = false;
+            setAuthState(QStringLiteral("reauthentication_required"));
+        } else {
+            setAuthState(QStringLiteral("authentication_required"));
+        }
         navigateTo(AuthPage);
+    });
+    connect(m_authService.get(), &DLClientAuthService::signOutSucceeded, this, [this]() {
+        qCInfo(dlAuth) << "session_revocation_result" << "outcome=ready_for_local_cleanup";
+        completeLocalSignOut();
+    });
+    connect(m_authService.get(), &DLClientAuthService::signOutFailed, this, [this](const QString& message) {
+        setAuthBusy(false);
+        setLastError(message);
     });
 
     if (!m_authService->hasPriorSuccessfulAuthentication()) {
@@ -284,6 +302,11 @@ bool DLAppStateManager::authBusy() const
     return m_authBusy;
 }
 
+QString DLAppStateManager::accountEmail() const
+{
+    return m_authService ? m_authService->email() : QString();
+}
+
 void DLAppStateManager::goStartupLoadingPage() { navigateTo(StartupLoadingPage); }
 void DLAppStateManager::goWordsPage() { navigateTo(WordsPage); }
 void DLAppStateManager::goWordDetails() { navigateTo(WordDetails); }
@@ -361,7 +384,12 @@ void DLAppStateManager::signIn(const QString& email, const QString& password)
 
     setLastError(QString());
     setAuthBusy(true);
+    m_recoveryInProgress = m_authState == QStringLiteral("reauthentication_required");
     qCInfo(dlAuth) << "auth_ui_action_started" << "operation=sign_in";
+    if (m_recoveryInProgress) {
+        qCInfo(dlAuth) << "recovery_action_selected" << "preserved_local_state=1";
+        qCInfo(dlAuth) << "same_account_validation_started";
+    }
     m_authService->signIn(email, password);
 }
 
@@ -376,6 +404,101 @@ void DLAppStateManager::registerAccount(const QString& email, const QString& pas
     setAuthBusy(true);
     qCInfo(dlAuth) << "auth_ui_action_started" << "operation=register";
     m_authService->registerAccount(email, password);
+}
+
+void DLAppStateManager::beginReauthentication()
+{
+    if (m_authState != QStringLiteral("reauthentication_required")) {
+        return;
+    }
+    setLastError(QString());
+    qCInfo(dlAuth) << "recovery_action_selected" << "phase=open_auth_form";
+    navigateTo(AuthPage);
+}
+
+bool DLAppStateManager::signOut()
+{
+    if (!m_authService || m_authBusy || syncBusy()) {
+        setLastError(tr("Wait for the current account operation to finish before signing out."));
+        return false;
+    }
+
+    const int pendingCount = DLDatabaseManager::instance().pendingSyncOutboxCount();
+    if (pendingCount < 0) {
+        setLastError(DLDatabaseManager::instance().lastError());
+        return false;
+    }
+    if (pendingCount > 0) {
+        setLastError(tr("Sign in again and sync your saved changes before signing out."));
+        qCWarning(dlAuth).noquote() << "sign_out_refused"
+                                    << "reason=pending_outbox"
+                                    << "pending_count=" + QString::number(pendingCount);
+        return false;
+    }
+
+    setLastError(QString());
+    setAuthBusy(true);
+    qCInfo(dlAuth) << "sign_out_started" << "pending_count=0";
+    if (!m_authService->hasSessionCredentials()) {
+        qCInfo(dlAuth) << "session_revocation_skipped" << "reason=session_already_rejected";
+        return completeLocalSignOut();
+    }
+
+    m_authService->signOut();
+    return true;
+}
+
+bool DLAppStateManager::completeLocalSignOut()
+{
+    qCInfo(dlAuth) << "local_account_cleanup_started";
+    m_syncCoordinator.reset();
+    DLDatabaseManager::instance().clearSyncContext();
+    DLDatabaseManager::instance().closeDatabase();
+
+    const QStringList accountDatabaseFiles{
+        m_databasePath,
+        m_databasePath + QStringLiteral("-wal"),
+        m_databasePath + QStringLiteral("-shm"),
+        m_databasePath + QStringLiteral("-journal"),
+    };
+    for (const QString& path : accountDatabaseFiles) {
+        if (QFileInfo::exists(path) && !QFile::remove(path)) {
+            setAuthBusy(false);
+            setLastError(tr("Could not remove this account's local data. Please try again."));
+            qCWarning(dlAuth).noquote() << "local_account_cleanup_failure"
+                                        << "phase=database_removal";
+            return false;
+        }
+    }
+
+    if (!m_authService->clearSavedSession()) {
+        setAuthBusy(false);
+        setLastError(m_authService->lastError());
+        qCWarning(dlAuth).noquote() << "local_account_cleanup_failure"
+                                    << "phase=session_or_device_identity";
+        return false;
+    }
+
+    m_wordService = std::make_unique<DLWordService>(DLDatabaseManager::instance());
+    m_groupService = std::make_unique<DLGroupService>(DLDatabaseManager::instance());
+    m_quizService = std::make_unique<DLQuizService>(DLDatabaseManager::instance());
+    m_selectedWordId.clear();
+    m_selectedGroupId.clear();
+    m_wordSavedNotification = false;
+    m_syncRequestedDuringCycle = false;
+    m_freshInstallBootstrapInProgress = false;
+    m_freshInstallBootstrapCreatedDatabase = false;
+    m_adoptExistingLocalStateAfterAuthentication = false;
+    m_recoveryInProgress = false;
+    setAuthBusy(false);
+    setAuthState(QStringLiteral("authentication_required"));
+    navigateTo(AuthPage);
+    emit selectedWordIdChanged();
+    emit selectedGroupIdChanged();
+    emit syncStatusChanged();
+    qCInfo(dlAuth) << "local_account_cleanup_result"
+                   << "outcome=success database_removed=1 session_cleared=1 device_identity_cleared=1";
+    return true;
 }
 
 bool DLAppStateManager::syncBusy() const

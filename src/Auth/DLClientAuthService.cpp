@@ -188,6 +188,34 @@ void DLClientAuthService::registerAccount(const QString& email, const QString& p
     submitEmailPassword(QStringLiteral("/api/v1/auth/register"), email, password);
 }
 
+void DLClientAuthService::signOut()
+{
+    resetNetworkDiagnostics();
+    const std::optional<DLAuthSession> session = currentSession();
+    if (!session.has_value() || !session->hasSessionCredentials()) {
+        setLastError(tr("There is no online session to revoke."));
+        qCWarning(dlAuth) << "session_revocation_failure" << "code=session_unavailable";
+        emit signOutFailed(m_lastError);
+        return;
+    }
+
+    QNetworkRequest request(resolvedUrl(m_apiBaseUrl, QStringLiteral("/api/v1/auth/sign-out")));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Authorization", session->authorizationHeader().toUtf8());
+    const QString requestId = DLDiagnostics::attachRequestId(&request);
+    qCInfo(dlAuth).noquote() << "session_revocation_started"
+                             << "request_id=" + requestId;
+    qCInfo(dlNetwork).noquote() << "http_request_started"
+                                << "method=POST route=/api/v1/auth/sign-out"
+                                << "request_id=" + requestId;
+
+    QNetworkReply* reply = m_network->post(request, QByteArrayLiteral("{}"));
+    DLDiagnostics::markRequestStarted(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        handleSignOutReply(reply);
+    });
+}
+
 void DLClientAuthService::recordOnlineSessionRejected()
 {
     if (!m_store.clearSessionCredentialsPreservingOfflineAccess()) {
@@ -459,6 +487,44 @@ void DLClientAuthService::handleDeviceRegistrationReply(QNetworkReply* reply, DL
                              << "request_id=" + m_lastRequestId
                              << "session_saved=1 device_registered=1";
     emit authSucceeded();
+}
+
+void DLClientAuthService::handleSignOutReply(QNetworkReply* reply)
+{
+    const std::unique_ptr<QNetworkReply, void (*)(QNetworkReply*)> replyGuard(
+        reply,
+        [](QNetworkReply* guardedReply) { guardedReply->deleteLater(); });
+
+    const QByteArray responseBody = reply->readAll();
+    captureNetworkDiagnostics(reply, responseBody);
+    qCInfo(dlNetwork).noquote() << "http_request_finished"
+                                << "method=POST phase=session_revocation"
+                                << "request_id=" + m_lastRequestId
+                                << "status=" + QString::number(m_lastHttpStatus)
+                                << "network_error=" + QString::number(m_lastNetworkError)
+                                << "backend_code=" + (m_lastBackendErrorCode.isEmpty()
+                                                               ? QStringLiteral("none") : m_lastBackendErrorCode)
+                                << "duration_ms=" + QString::number(DLDiagnostics::requestDurationMs(reply));
+
+    if (reply->error() == QNetworkReply::NoError || m_lastHttpStatus == 401) {
+        setLastError(QString());
+        qCInfo(dlAuth).noquote() << "session_revocation_result"
+                                 << "request_id=" + m_lastRequestId
+                                 << (m_lastHttpStatus == 401
+                                         ? QStringLiteral("outcome=already_rejected")
+                                         : QStringLiteral("outcome=success"));
+        emit signOutSucceeded();
+        return;
+    }
+
+    setLastError(tr("Could not sign out safely. Check your connection and try again."));
+    qCWarning(dlAuth).noquote() << "session_revocation_failure"
+                                << "request_id=" + m_lastRequestId
+                                << "status=" + QString::number(m_lastHttpStatus)
+                                << "network_error=" + QString::number(m_lastNetworkError)
+                                << "backend_code=" + (m_lastBackendErrorCode.isEmpty()
+                                                               ? QStringLiteral("none") : m_lastBackendErrorCode);
+    emit signOutFailed(m_lastError);
 }
 
 QString DLClientAuthService::defaultDeviceDisplayName() const

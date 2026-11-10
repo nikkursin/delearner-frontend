@@ -27,6 +27,7 @@ class DLAppStateManager : public QObject
     Q_PROPERTY(QString syncStatus READ syncStatus NOTIFY syncStatusChanged)
     Q_PROPERTY(QString syncError READ syncError NOTIFY syncStatusChanged)
     Q_PROPERTY(bool syncBusy READ syncBusy NOTIFY syncStatusChanged)
+    Q_PROPERTY(QString accountEmail READ accountEmail NOTIFY authStateChanged)
 public:
     enum DLScreen
     {
@@ -63,6 +64,7 @@ public:
     QString syncStatus() const;
     QString syncError() const;
     bool syncBusy() const;
+    QString accountEmail() const;
 
     Q_INVOKABLE bool finishOnboarding();
     Q_INVOKABLE void goStartupLoadingPage();
@@ -81,6 +83,8 @@ public:
     Q_INVOKABLE void goSettingsPage();
     Q_INVOKABLE void signIn(const QString& email, const QString& password);
     Q_INVOKABLE void registerAccount(const QString& email, const QString& password);
+    Q_INVOKABLE void beginReauthentication();
+    Q_INVOKABLE bool signOut();
     Q_INVOKABLE bool requestManualSync();
     Q_INVOKABLE void setApplicationActive(bool active);
     Q_INVOKABLE void setNetworkAvailable(bool available);
@@ -184,6 +188,7 @@ private:
     void discardFailedFreshInstallBootstrap();
     bool requestActiveSync(const QString& reason = QStringLiteral("local_change"));
     void handleSyncFinished(bool success);
+    bool completeLocalSignOut();
     QString localPathFromUrlOrPath(const QString& value) const;
 
     DLScreen m_currentScreen = StartupLoadingPage;
@@ -200,6 +205,7 @@ private:
     bool m_freshInstallBootstrapInProgress = false;
     bool m_freshInstallBootstrapCreatedDatabase = false;
     bool m_adoptExistingLocalStateAfterAuthentication = false;
+    bool m_recoveryInProgress = false;
     std::unique_ptr<DLClientAuthService> m_authService;
     std::unique_ptr<DLSyncCoordinator> m_syncCoordinator;
     std::unique_ptr<DLWordService> m_wordService;

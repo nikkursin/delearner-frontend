@@ -48,6 +48,10 @@ private slots:
     void offlineManualSyncDoesNotBypassNetworkRestoration();
     void repeatedManualDiagnosticTriggersCoalesceOneFollowUpSync();
     void invalidSessionStopsRetriesAndResumesPreservedOutboxAfterReauthentication();
+    void differentAccountRecoveryIsRejectedBeforeDeviceRegistration();
+    void pendingOutboxRefusesSignOutWithoutDeletingLocalState();
+    void rejectedSessionWithoutPendingWorkSignsOutLocally();
+    void safeSignOutClearsLocalAccountAndNextAccountBootstrapsIsolatedState();
     void wordSavedNotificationIsConsumedOnce();
     void wordEditPreservesReviewStatistics();
     void groupEditorPersistsMetadataAndPreservesWordsOnDelete();
@@ -1052,6 +1056,183 @@ void TestAppStateAuthBootstrap::invalidSessionStopsRetriesAndResumesPreservedOut
     QCOMPARE(DLDatabaseManager::instance().selectInt(
                  QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events")), 0);
     QCOMPARE(manager.authState(), QStringLiteral("authenticated_session"));
+}
+
+void TestAppStateAuthBootstrap::differentAccountRecoveryIsRejectedBeforeDeviceRegistration()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("DELEARNER_API_BASE_URL",
+            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+
+    QTemporaryDir dir;
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    DLAuthSessionStore store(databasePath + QStringLiteral(".auth.json"));
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    QVERIFY(store.clearSessionCredentialsPreservingOfflineAccess());
+    QVERIFY(createExistingLocalDatabase(databasePath));
+
+    DLAppStateManager manager;
+    manager.init(databasePath);
+    QCOMPARE(manager.authState(), QStringLiteral("reauthentication_required"));
+    const QString pendingGroup = manager.createGroup(QStringLiteral("Protected pending group"));
+    QVERIFY(!pendingGroup.isEmpty());
+    QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 1);
+
+    manager.beginReauthentication();
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
+    manager.signIn(QStringLiteral("other@example.com"), QStringLiteral("password"));
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(authSocket.get()).startsWith("POST /api/v1/auth/sign-in "));
+    writeJsonResponse(authSocket.get(), 200, QJsonObject{
+        {QStringLiteral("userId"), QStringLiteral("906d6537-cef5-4698-8342-6ac87efb53c8")},
+        {QStringLiteral("sessionToken"), QStringLiteral("other-account-token")},
+        {QStringLiteral("tokenType"), QStringLiteral("Bearer")}
+    });
+
+    QTRY_VERIFY(!manager.authBusy());
+    QCOMPARE(manager.authState(), QStringLiteral("reauthentication_required"));
+    QVERIFY(manager.lastError().contains(QStringLiteral("another account")));
+    QVERIFY(!server.waitForNewConnection(150));
+    QVERIFY(QFile::exists(databasePath));
+    QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 1);
+    const std::optional<DLAuthSession> preserved = store.load();
+    QVERIFY(preserved.has_value());
+    QCOMPARE(preserved->userId, registeredSession().userId);
+    QVERIFY(preserved->sessionToken.isEmpty());
+}
+
+void TestAppStateAuthBootstrap::pendingOutboxRefusesSignOutWithoutDeletingLocalState()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("DELEARNER_API_BASE_URL",
+            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+
+    QTemporaryDir dir;
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    DLAuthSessionStore store(databasePath + QStringLiteral(".auth.json"));
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    QVERIFY(createExistingLocalDatabase(databasePath));
+
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(databasePath);
+    QVERIFY(!manager.createGroup(QStringLiteral("Unsynced group")).isEmpty());
+    QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 1);
+
+    QVERIFY(!manager.signOut());
+    QCOMPARE(manager.lastError(),
+             QStringLiteral("Sign in again and sync your saved changes before signing out."));
+    QVERIFY(QFile::exists(databasePath));
+    QVERIFY(store.load().has_value());
+    QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 1);
+    QVERIFY(!server.waitForNewConnection(150));
+}
+
+void TestAppStateAuthBootstrap::rejectedSessionWithoutPendingWorkSignsOutLocally()
+{
+    QTemporaryDir dir;
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    const QString authPath = databasePath + QStringLiteral(".auth.json");
+    DLAuthSessionStore store(authPath);
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    QVERIFY(store.clearSessionCredentialsPreservingOfflineAccess());
+    QVERIFY(createExistingLocalDatabase(databasePath));
+
+    DLAppStateManager manager;
+    manager.init(databasePath);
+    QCOMPARE(manager.authState(), QStringLiteral("reauthentication_required"));
+    QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 0);
+
+    QVERIFY(manager.signOut());
+    QCOMPARE(manager.authState(), QStringLiteral("authentication_required"));
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
+    QVERIFY(!QFile::exists(databasePath));
+    QVERIFY(!QFile::exists(authPath));
+}
+
+void TestAppStateAuthBootstrap::safeSignOutClearsLocalAccountAndNextAccountBootstrapsIsolatedState()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("DELEARNER_API_BASE_URL",
+            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+
+    QTemporaryDir dir;
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    const QString authPath = databasePath + QStringLiteral(".auth.json");
+    const QString devicePath = authPath + QStringLiteral(".device.json");
+    DLAuthSessionStore store(authPath);
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    QVERIFY(createExistingLocalDatabase(databasePath));
+
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(databasePath);
+    QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral(R"(
+        INSERT INTO groups (sync_id, name, color_hex, icon_key, created_at, updated_at)
+        VALUES ('166d4f54-8a91-458b-9ac3-e76b91112de4', 'Account A only', '#3366CC', 'default', 1, 1);
+    )")));
+    QCOMPARE(manager.groupCount(), 1);
+    QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 0);
+
+    QVERIFY(manager.signOut());
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> signOutSocket(server.nextPendingConnection());
+    const QByteArray signOutRequest = readHttpRequest(signOutSocket.get());
+    QVERIFY(signOutRequest.startsWith("POST /api/v1/auth/sign-out "));
+    QVERIFY(signOutRequest.toLower().contains("authorization: bearer cached-token"));
+    writeJsonResponse(signOutSocket.get(), 200, QJsonObject{{QStringLiteral("signedOut"), true}});
+
+    QTRY_VERIFY(!manager.authBusy());
+    QCOMPARE(manager.authState(), QStringLiteral("authentication_required"));
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
+    QVERIFY(!QFile::exists(databasePath));
+    QVERIFY(!QFile::exists(authPath));
+    QVERIFY(!QFile::exists(devicePath));
+
+    manager.setNetworkAvailable(true);
+    manager.signIn(QStringLiteral("account-b@example.com"), QStringLiteral("password"));
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(authSocket.get()).startsWith("POST /api/v1/auth/sign-in "));
+    const QString accountB = QStringLiteral("906d6537-cef5-4698-8342-6ac87efb53c8");
+    writeJsonResponse(authSocket.get(), 200, QJsonObject{
+        {QStringLiteral("userId"), accountB},
+        {QStringLiteral("sessionToken"), QStringLiteral("account-b-token")},
+        {QStringLiteral("tokenType"), QStringLiteral("Bearer")}
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> deviceSocket(server.nextPendingConnection());
+    const QJsonObject deviceRequest = httpJsonBody(readHttpRequest(deviceSocket.get()));
+    const QString newDeviceId = deviceRequest.value(QStringLiteral("deviceId")).toString();
+    QVERIFY(!newDeviceId.isEmpty());
+    writeJsonResponse(deviceSocket.get(), 201, QJsonObject{
+        {QStringLiteral("deviceId"), newDeviceId},
+        {QStringLiteral("displayName"), QStringLiteral("Account B device")}
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> bootstrapSocket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(bootstrapSocket.get()).startsWith("GET /bootstrap "));
+    writeJsonResponse(bootstrapSocket.get(), 200, emptyBootstrapResponse(0));
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> pullSocket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(pullSocket.get()).startsWith("GET /events?after=0 "));
+    writeEmptyPullResponse(pullSocket.get());
+
+    QTRY_VERIFY(!manager.authBusy());
+    QTRY_VERIFY(!manager.syncBusy());
+    QCOMPARE(manager.authState(), QStringLiteral("authenticated_session"));
+    QCOMPARE(manager.groupCount(), 0);
+    QCOMPARE(manager.wordCount(), 0);
+    const std::optional<DLAuthSession> accountBSession = store.load();
+    QVERIFY(accountBSession.has_value());
+    QCOMPARE(accountBSession->userId, accountB);
 }
 
 void TestAppStateAuthBootstrap::readableSignInFailure_data()
