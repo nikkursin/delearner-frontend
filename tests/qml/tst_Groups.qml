@@ -26,6 +26,7 @@ TestCase {
         function deleteGroup(id) { saved = [id]; return succeed }
         function goGroupEditPage(id) { destination = id || "create" }
         function goGroupDetailsPage(id) { destination = "details:" + id }
+        function goAddWordForGroup(id) { destination = "add:" + id }
         function goGroupsPage() { destination = "groups" }
         function openWordDetails(id) { destination = "word:" + id }
         function removeWordFromGroup(wordId, groupId) {
@@ -112,7 +113,12 @@ TestCase {
         mouseClick(findChild(list, "groupActions_1"))
         var sheet = findChild(list, "groupActionsSheet")
         tryCompare(sheet, "opened", true)
-        verify(!findChild(list, "pendingAddWord").enabled)
+        var addWord = findChild(list, "pendingAddWord")
+        verify(addWord.enabled)
+        mouseClick(addWord)
+        compare(appStateManager.destination, "add:1")
+        mouseClick(findChild(list, "groupActions_1"))
+        tryCompare(sheet, "opened", true)
         mouseClick(findChild(list, "editGroupAction"))
         compare(appStateManager.destination, "1")
         mouseClick(findChild(list, "groupCard_2"), 12, 12)
@@ -127,8 +133,16 @@ TestCase {
         var details = createTemporaryObject(detailsComponent, tests, {groupId: "1"})
         verify(details.loaded)
         verify(findChild(details, "emptyGroupDetails").visible)
-        verify(!findChild(details, "groupDetailsAddWord").enabled)
-        compare(findChild(details, "groupDetailsAddWord").text, "+")
+        var headerAddWord = findChild(details, "groupDetailsAddWord")
+        verify(headerAddWord.enabled)
+        compare(headerAddWord.text, "+")
+        mouseClick(headerAddWord)
+        compare(appStateManager.destination, "add:1")
+        appStateManager.destination = ""
+        var emptyAddWord = findChild(details, "emptyGroupAddWord")
+        verify(emptyAddWord.enabled)
+        mouseClick(emptyAddWord)
+        compare(appStateManager.destination, "add:1")
 
         appStateManager.storedWords = [word("w1", ["1"])]
         appStateManager.wordsChanged()

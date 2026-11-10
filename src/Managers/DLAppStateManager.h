@@ -69,6 +69,7 @@ public:
     Q_INVOKABLE void goWordsPage();
     Q_INVOKABLE void goWordDetails();
     Q_INVOKABLE void goAddEditWordPage();
+    Q_INVOKABLE void goAddWordForGroup(const QString& groupSyncId);
     Q_INVOKABLE void goGroupsPage();
     Q_INVOKABLE void goGroupDetailsPage(const QString& syncId);
     Q_INVOKABLE void goGroupEditPage(const QString& syncId = QString());

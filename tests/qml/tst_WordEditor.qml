@@ -42,6 +42,7 @@ TestCase {
         appStateManager.destination = ""
         appStateManager.notice = false
         appStateManager.deleted = ""
+        appStateManager.saved = ({})
     }
     function test_saveFailureCancelAndDelete() {
         appStateManager.stored = {id: "word", german_word: "Tisch", native_translation: "table", part_of_speech: "noun", article: "der", group_ids: ["1", "2"]}
@@ -85,6 +86,30 @@ TestCase {
         compare(popup.draftIds, ["1"])
         popup.toggle("1")
         compare(popup.draftIds, [])
+    }
+    function test_initialGroupSelectionSaveAndCancel() {
+        var page = createTemporaryObject(editor, tests, {initialGroupId: "2"})
+        compare(page.selectedGroupIds, ["2"])
+
+        var popup = findChild(page, "groupSelector")
+        popup.openSelection(page.selectedGroupIds)
+        popup.toggle("1"); popup.toggle("3"); popup.toggle("4"); popup.toggle("5")
+        compare(popup.draftIds, ["2", "1", "3", "4"])
+        popup.applySelection()
+
+        field(page, "germanWordField").text = "Tisch"
+        field(page, "translationField").text = "table"
+        page.saveWord()
+        compare(appStateManager.saved.group_ids, ["2", "1", "3", "4"])
+        compare(appStateManager.destination, "words")
+
+        appStateManager.saved = ({})
+        appStateManager.destination = ""
+        page = createTemporaryObject(editor, tests, {initialGroupId: "3"})
+        compare(page.selectedGroupIds, ["3"])
+        page.cancel()
+        compare(Object.keys(appStateManager.saved).length, 0)
+        compare(appStateManager.destination, "words")
     }
     function test_groupSelectorAlignment() {
         var page = createTemporaryObject(editor, tests)

@@ -142,6 +142,7 @@ App {
               DLAddEditWordPage {
                   editMode: appStateManager.selectedWordId.length > 0
                   wordId: appStateManager.selectedWordId
+                  initialGroupId: appStateManager.selectedGroupId
               }
        }
 

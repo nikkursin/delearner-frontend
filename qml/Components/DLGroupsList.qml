@@ -195,8 +195,13 @@ ColumnLayout {
             Button {
                 objectName: "pendingAddWord"
                 Layout.fillWidth: true; implicitHeight: 48
-                text: "+  Add word"; enabled: false
-                // The supplied Add Word destination is pending; V2-16-04 cannot invent it.
+                text: "+  Add word"
+                enabled: String(root.actionGroup.id || "").length > 0
+                onClicked: {
+                    var groupId = root.actionGroup.id
+                    actions.close()
+                    appStateManager.goAddWordForGroup(groupId)
+                }
                 background: Rectangle { radius: 14; color: "white" }
             }
             Button {

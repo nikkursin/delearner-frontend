@@ -9,6 +9,7 @@ ColumnLayout {
 
     property bool editMode: false
     property string wordId: ""
+    property string initialGroupId: ""
 
     property var groupOptions: []
     property var selectedGroupIds: []
@@ -53,6 +54,9 @@ ColumnLayout {
 
         if (editMode) {
             loadWord()
+        } else {
+            var trimmedGroupId = initialGroupId.trim()
+            selectedGroupIds = trimmedGroupId.length > 0 ? [trimmedGroupId] : []
         }
     }
 

@@ -291,6 +291,27 @@ void DLAppStateManager::goWordDetails() { navigateTo(WordDetails); }
 void DLAppStateManager::goAddEditWordPage()
 {
     setSelectedWordId(QString());
+    if (!m_selectedGroupId.isEmpty()) {
+        m_selectedGroupId.clear();
+        emit selectedGroupIdChanged();
+    }
+    navigateTo(AddEditWordPage);
+}
+
+void DLAppStateManager::goAddWordForGroup(const QString& groupSyncId)
+{
+    const QString trimmedGroupId = groupSyncId.trimmed();
+    if (trimmedGroupId.isEmpty()) {
+        setLastError(QStringLiteral("Invalid group id."));
+        return;
+    }
+
+    setSelectedWordId(QString());
+    if (m_selectedGroupId != trimmedGroupId) {
+        m_selectedGroupId = trimmedGroupId;
+        emit selectedGroupIdChanged();
+    }
+    setLastError(QString());
     navigateTo(AddEditWordPage);
 }
 

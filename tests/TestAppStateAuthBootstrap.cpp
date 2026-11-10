@@ -1311,6 +1311,17 @@ void TestAppStateAuthBootstrap::groupDetailsMembershipActionsAreAtomicAndBounded
     QCOMPARE(manager.currentScreen(), DLAppStateManager::GroupDetailsPage);
     QCOMPARE(manager.selectedGroupId(), groups.at(0));
 
+    manager.goAddWordForGroup(groups.at(0));
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AddEditWordPage);
+    QCOMPARE(manager.selectedGroupId(), groups.at(0));
+    QVERIFY(manager.selectedWordId().isEmpty());
+
+    manager.goAddEditWordPage();
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AddEditWordPage);
+    QVERIFY(manager.selectedGroupId().isEmpty());
+
+    manager.goGroupDetailsPage(groups.at(0));
+
     QVERIFY(manager.moveWordToGroup(wordId, groups.at(0), groups.at(1)));
     QStringList memberships = manager.wordById(wordId).value(QStringLiteral("group_ids")).toStringList();
     QCOMPARE(memberships.size(), 3);

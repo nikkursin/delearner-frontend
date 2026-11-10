@@ -6,6 +6,7 @@ DLAppPage {
     id: root
     property alias editMode: editor.editMode
     property alias wordId: editor.wordId
+    property alias initialGroupId: editor.initialGroupId
     title: ""
     showHeader: false
     activeTab: "add"

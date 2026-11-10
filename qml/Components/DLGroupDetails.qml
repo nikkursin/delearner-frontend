@@ -174,9 +174,10 @@ ColumnLayout {
             width: 98
             height: 42
             visible: root.loaded
-            enabled: false
+            enabled: root.loaded
             text: "+"
-            Accessible.description: "Add Word destination is pending approved design."
+            Accessible.name: "Add word to " + (root.group.name || "group")
+            onClicked: appStateManager.goAddWordForGroup(root.groupId)
             contentItem: Text {
                 text: pendingAddWord.text
                 color: "#222222"
@@ -271,8 +272,9 @@ ColumnLayout {
             Layout.preferredWidth: 170
             Layout.preferredHeight: 48
             text: "Add Word  +"
-            enabled: false
-            Accessible.description: "Add Word destination is pending approved design."
+            enabled: root.loaded
+            Accessible.name: "Add first word to " + (root.group.name || "group")
+            onClicked: appStateManager.goAddWordForGroup(root.groupId)
             contentItem: Text {
                 text: parent.text
                 color: "white"
