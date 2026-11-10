@@ -52,6 +52,7 @@ add_test(
     NAME TestProductionSettingsUi
     COMMAND "${CMAKE_COMMAND}"
             -DSETTINGS_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLSettingsPage.qml
+            -DBOTTOM_NAVIGATION_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Components/DLBottomNavigation.qml
             -P ${CMAKE_CURRENT_SOURCE_DIR}/TestProductionSettingsUi.cmake
 )
 
@@ -133,4 +134,12 @@ if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
         set_tests_properties(Test${component}Ui PROPERTIES
             ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic")
     endforeach()
+
+    add_test(NAME TestProfileUi
+        COMMAND "${DELEARNER_QMLTESTRUNNER}"
+                -import "${CMAKE_CURRENT_SOURCE_DIR}/qml/imports"
+                -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_Profile.qml"
+                -platform offscreen)
+    set_tests_properties(TestProfileUi PROPERTIES
+        ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic")
 endif()

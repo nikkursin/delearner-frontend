@@ -70,6 +70,10 @@ Item {
 
         objectName: "navigation-" + destination
 
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: root.destinationRequested(navigationItem.destination)
+
         Layout.fillWidth: true
         Layout.fillHeight: true
 
@@ -87,6 +91,7 @@ Item {
             }
 
             Text {
+                objectName: "navigation-" + navigationItem.destination + "-label"
                 width: parent.width
                 text: navigationItem.label
                 color: navigationItem.selected ? root.selectedColor : root.unselectedColor
@@ -146,8 +151,8 @@ Item {
 
         NavigationItem {
             destination: "settings"
-            label: "Settings"
-            iconSource: Qt.resolvedUrl("../../assets/icons/settings_icon.svg")
+            label: "Profile"
+            iconSource: Qt.resolvedUrl("../../assets/icons/profile_icon.svg")
         }
     }
 

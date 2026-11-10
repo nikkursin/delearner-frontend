@@ -11,6 +11,10 @@ DLAppPage {
     title: ""
     showHeader: false
     activeTab: "settings"
+    pagePadding: width < 390 ? 16 : 20
+    pageTopPadding: 14
+    pageBottomPadding: 18
+    pageBackground: "#f4f5f7"
 
     property int totalWords: 0
     property int totalGroups: 0
@@ -18,11 +22,19 @@ DLAppPage {
     property string statusMessage: ""
     property bool statusIsError: false
 
-    readonly property color green: "#35a969"
-    readonly property color greenSoft: Qt.rgba(53 / 255, 169 / 255, 105 / 255, 0.12)
-    readonly property color red: "#dc3545"
-    readonly property color redSoft: Qt.rgba(220 / 255, 53 / 255, 69 / 255, 0.10)
-    readonly property color fieldBg: "#f1f4f9"
+    readonly property real profileMaxWidth: 760
+    readonly property bool reauthenticationRequired: appStateManager.authState === "reauthentication_required"
+    readonly property string accountLabel: appStateManager.accountEmail
+                                                   && appStateManager.accountEmail.trim().length > 0
+                                               ? appStateManager.accountEmail.trim()
+                                               : "Signed-in account"
+    readonly property color green: "#25875a"
+    readonly property color greenSoft: "#e9f6ef"
+    readonly property color amber: "#a86612"
+    readonly property color amberSoft: "#fff3d8"
+    readonly property color red: "#c93645"
+    readonly property color redSoft: "#fff0f1"
+    readonly property color fieldBg: "#f6f7f9"
 
     Component.onCompleted: reloadStats()
 
@@ -54,10 +66,6 @@ DLAppPage {
         statusTimer.restart()
     }
 
-    function formatCount(value, singular, plural) {
-        return value + " " + (value === 1 ? singular : plural)
-    }
-
     function formatDatabaseSize(bytes) {
         if (bytes < 0) {
             return "Not available"
@@ -74,6 +82,23 @@ DLAppPage {
         return (bytes / (1024 * 1024)).toFixed(1) + " MB"
     }
 
+    function accountInitials(label) {
+        var localPart = (label || "").split("@")[0]
+        var pieces = localPart.split(/[._\-\s]+/).filter(function(piece) {
+            return piece.length > 0
+        })
+
+        if (pieces.length === 0) {
+            return "DE"
+        }
+
+        if (pieces.length === 1) {
+            return pieces[0].slice(0, Math.min(2, pieces[0].length)).toUpperCase()
+        }
+
+        return String(pieces[0].charAt(0) + pieces[pieces.length - 1].charAt(0)).toUpperCase()
+    }
+
     Timer {
         id: statusTimer
 
@@ -85,9 +110,10 @@ DLAppPage {
 
     DLCustomPopup {
         id: deleteAllDialog
+        objectName: "deleteAllConfirmation"
 
         titleText: "Delete all data?"
-        messageText: "This permanently deletes all saved vocabulary and groups."
+        messageText: "This permanently deletes all saved vocabulary and groups. This action cannot be undone."
         primaryText: "Delete"
         secondaryText: "Cancel"
         destructive: true
@@ -137,7 +163,9 @@ DLAppPage {
 
     Item {
         Layout.fillWidth: true
-        Layout.preferredHeight: 92
+        Layout.maximumWidth: root.profileMaxWidth
+        Layout.alignment: Qt.AlignHCenter
+        Layout.preferredHeight: 76
 
         Column {
             anchors {
@@ -145,34 +173,122 @@ DLAppPage {
                 right: parent.right
                 verticalCenter: parent.verticalCenter
             }
-            spacing: 5
+            spacing: 4
 
             Text {
+                objectName: "profileHeading"
+
                 width: parent.width
-                text: "Settings"
+                text: "Profile"
                 color: root.textMain
                 font.pixelSize: 34
                 font.weight: Font.ExtraBold
                 elide: Text.ElideRight
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
             }
 
             Text {
                 width: parent.width
-                text: formatCount(root.totalWords, "word", "words") + " saved"
+                text: "Your account, learning data and synchronization"
                 color: root.textMuted
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
-                elide: Text.ElideRight
+                font.pixelSize: 14
+                wrapMode: Text.WordWrap
             }
         }
     }
 
     Rectangle {
+        id: accountHeader
+        objectName: "profileAccountHeader"
+
+        Layout.fillWidth: true
+        Layout.maximumWidth: root.profileMaxWidth
+        Layout.alignment: Qt.AlignHCenter
+        Layout.bottomMargin: 18
+        implicitHeight: accountHeaderLayout.implicitHeight + 40
+        radius: 22
+        color: root.cardBg
+        border.color: root.line
+        border.width: 1
+
+        RowLayout {
+            id: accountHeaderLayout
+
+            anchors {
+                left: parent.left
+                right: parent.right
+                verticalCenter: parent.verticalCenter
+                leftMargin: root.width < 390 ? 18 : 24
+                rightMargin: root.width < 390 ? 18 : 24
+            }
+            spacing: 16
+
+            Rectangle {
+                Layout.preferredWidth: root.width < 390 ? 62 : 72
+                Layout.preferredHeight: width
+                radius: width / 2
+                color: root.blue
+
+                Text {
+                    anchors.centerIn: parent
+                    text: root.accountInitials(root.accountLabel)
+                    color: "white"
+                    font.pixelSize: parent.width < 70 ? 21 : 25
+                    font.weight: Font.ExtraBold
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 5
+
+                Text {
+                    objectName: "profileAccountLabel"
+
+                    Layout.fillWidth: true
+                    text: root.accountLabel
+                    textFormat: Text.PlainText
+                    color: root.textMain
+                    font.pixelSize: root.width < 390 ? 18 : 20
+                    font.weight: Font.ExtraBold
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    objectName: "profileAccountState"
+
+                    Layout.fillWidth: true
+                    text: root.reauthenticationRequired ? "Sign-in required" : "Signed in"
+                    color: root.reauthenticationRequired ? root.amber : root.green
+                    font.pixelSize: 14
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: root.reauthenticationRequired
+                          ? "Your local changes are safe. Sign in again to resume sync."
+                          : "Your learning data is available on this device."
+                    color: root.textMuted
+                    font.pixelSize: 13
+                    lineHeight: 1.2
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        objectName: "profileTransientStatus"
         visible: root.statusMessage.length > 0
         Layout.fillWidth: true
-        Layout.bottomMargin: visible ? 14 : 0
-        implicitHeight: statusLabel.implicitHeight + 24
-        radius: 8
+        Layout.maximumWidth: root.profileMaxWidth
+        Layout.alignment: Qt.AlignHCenter
+        Layout.bottomMargin: visible ? 16 : 0
+        implicitHeight: statusLabel.implicitHeight + 26
+        radius: 14
         color: root.statusIsError ? root.redSoft : root.greenSoft
         border.color: root.statusIsError ? root.red : root.green
         border.width: 1
@@ -184,10 +300,11 @@ DLAppPage {
                 left: parent.left
                 right: parent.right
                 verticalCenter: parent.verticalCenter
-                leftMargin: 14
-                rightMargin: 14
+                leftMargin: 15
+                rightMargin: 15
             }
             text: root.statusMessage
+            textFormat: Text.PlainText
             color: root.statusIsError ? root.red : root.green
             font.pixelSize: 14
             font.weight: Font.DemiBold
@@ -195,127 +312,152 @@ DLAppPage {
         }
     }
 
-    SettingsSectionCard {
-        title: "Statistics"
+    ProfileSectionCard {
+        objectName: "profileStatisticsSection"
+        title: "Your vocabulary"
+        subtitle: "A quick view of the learning data stored on this device"
 
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
 
             StatTile {
+                objectName: "profileWordsStat"
                 label: "Words"
                 value: root.totalWords.toString()
                 accentColor: root.blue
             }
 
             StatTile {
+                objectName: "profileGroupsStat"
                 label: "Groups"
                 value: root.totalGroups.toString()
                 accentColor: root.green
             }
         }
 
-        SettingsRow {
-            label: "Database size"
+        ProfileInfoRow {
+            objectName: "profileDatabaseSize"
+            label: "Local database"
             value: root.formatDatabaseSize(root.databaseBytes)
             iconText: "DB"
         }
     }
 
-    SettingsSectionCard {
+    ProfileSectionCard {
+        objectName: "profileSynchronizationSection"
         title: "Synchronization"
+        subtitle: "Keep your saved learning data available across your devices"
 
-        DLSyncStatus {
+        Rectangle {
+            objectName: "profileSyncHealth"
             Layout.fillWidth: true
-            status: appStateManager.syncStatus
-            error: appStateManager.syncError
-            busy: appStateManager.syncBusy
+            implicitHeight: syncHealth.implicitHeight + 28
+            radius: 16
+            color: root.fieldBg
+
+            DLSyncStatus {
+                id: syncHealth
+
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                    leftMargin: 14
+                    rightMargin: 14
+                }
+                status: appStateManager.syncStatus
+                error: appStateManager.syncError
+                busy: appStateManager.syncBusy
+            }
         }
 
         Text {
             objectName: "reauthenticationMessage"
-            visible: appStateManager.authState === "reauthentication_required"
+            visible: root.reauthenticationRequired
             Layout.fillWidth: true
             text: "Your sign-in expired. Your changes are saved on this device. Sign in again to sync."
-            color: root.textMuted
+            color: root.amber
             font.pixelSize: 14
+            font.weight: Font.DemiBold
+            lineHeight: 1.2
             wrapMode: Text.WordWrap
         }
 
-        ActionRow {
+        ProfileActionRow {
             objectName: "signInAgainAction"
-            visible: appStateManager.authState === "reauthentication_required"
+            visible: root.reauthenticationRequired
             label: "Sign in again"
             value: "Resume sync for this account"
             iconText: "IN"
-            buttonText: "Sign in again"
-
+            actionText: "Continue"
             enabled: !appStateManager.authBusy
-            onTriggered: appStateManager.beginReauthentication()
+            onClicked: appStateManager.beginReauthentication()
         }
 
-        ActionRow {
+        ProfileActionRow {
+            objectName: "manualSyncAction"
             label: "Manual sync"
-            value: "Diagnostic fallback"
+            value: appStateManager.syncBusy ? "Synchronization is in progress" : "Run a sync now"
             iconText: "SY"
-            buttonText: "Sync"
-
+            actionText: appStateManager.syncBusy ? "Syncing" : "Sync"
             enabled: !appStateManager.syncBusy
-            onTriggered: appStateManager.requestManualSync()
+            onClicked: appStateManager.requestManualSync()
         }
     }
 
-
-    SettingsSectionCard {
+    ProfileSectionCard {
+        objectName: "profileAccountSection"
         title: "Account"
+        subtitle: "Manage this account on the current device"
 
-        ActionRow {
+        ProfileActionRow {
             objectName: "signOutAction"
             label: "Sign out"
-            value: "Remove this account from this device"
+            value: "Remove this account and its cached data from this device"
             iconText: "OUT"
-            buttonText: "Sign out"
-            buttonColor: root.red
-            iconColor: root.red
-            iconBackground: root.redSoft
-
+            actionText: "Sign out"
+            destructive: true
             enabled: !appStateManager.authBusy && !appStateManager.syncBusy
-            onTriggered: signOutDialog.open()
+            onClicked: signOutDialog.open()
         }
     }
 
-    SettingsSectionCard {
-        title: "Danger zone"
+    ProfileSectionCard {
+        objectName: "profileDataSection"
+        title: "Data"
+        subtitle: "Destructive actions affect vocabulary stored on this device"
         danger: true
-        Layout.bottomMargin: 18
+        Layout.bottomMargin: 6
 
-        ActionRow {
+        ProfileActionRow {
+            objectName: "deleteAllAction"
             label: "Delete all vocabulary/groups"
-            value: "Permanent"
+            value: "Permanently remove all saved words and groups"
             iconText: "!"
-            buttonText: "Delete"
-            buttonColor: root.red
-            iconColor: root.red
-            iconBackground: root.redSoft
-
-            onTriggered: deleteAllDialog.open()
+            actionText: "Delete"
+            destructive: true
+            onClicked: deleteAllDialog.open()
         }
     }
 
-    component SettingsSectionCard: Rectangle {
+    component ProfileSectionCard: Rectangle {
         id: sectionCard
 
         required property string title
+        property string subtitle: ""
         property bool danger: false
         default property alias content: sectionContent.data
 
         Layout.fillWidth: true
+        Layout.maximumWidth: root.profileMaxWidth
+        Layout.alignment: Qt.AlignHCenter
         Layout.bottomMargin: 16
-        radius: 8
+        radius: 22
         color: root.cardBg
         border.color: danger ? root.redSoft : root.line
         border.width: 1
-        implicitHeight: sectionLayout.implicitHeight + 28
+        implicitHeight: sectionLayout.implicitHeight + 34
 
         ColumnLayout {
             id: sectionLayout
@@ -324,9 +466,9 @@ DLAppPage {
                 left: parent.left
                 right: parent.right
                 top: parent.top
-                leftMargin: 14
-                rightMargin: 14
-                topMargin: 14
+                leftMargin: root.width < 390 ? 14 : 18
+                rightMargin: root.width < 390 ? 14 : 18
+                topMargin: 17
             }
             spacing: 12
 
@@ -334,16 +476,26 @@ DLAppPage {
                 Layout.fillWidth: true
                 text: sectionCard.title
                 color: sectionCard.danger ? root.red : root.textMain
-                font.pixelSize: 16
+                font.pixelSize: 18
                 font.weight: Font.ExtraBold
                 elide: Text.ElideRight
+            }
+
+            Text {
+                visible: sectionCard.subtitle.length > 0
+                Layout.fillWidth: true
+                text: sectionCard.subtitle
+                color: root.textMuted
+                font.pixelSize: 13
+                lineHeight: 1.2
+                wrapMode: Text.WordWrap
             }
 
             ColumnLayout {
                 id: sectionContent
 
                 Layout.fillWidth: true
-                spacing: 0
+                spacing: 10
             }
         }
     }
@@ -356,25 +508,21 @@ DLAppPage {
         property color accentColor: root.blue
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 88
-        radius: 8
+        Layout.preferredHeight: 92
+        radius: 16
         color: root.fieldBg
 
         Column {
-            anchors {
-                left: parent.left
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-                leftMargin: 14
-                rightMargin: 14
-            }
-            spacing: 6
+            anchors.centerIn: parent
+            width: parent.width - 20
+            spacing: 5
 
             Text {
                 width: parent.width
                 text: statTile.value
+                textFormat: Text.PlainText
                 color: statTile.accentColor
-                font.pixelSize: 26
+                font.pixelSize: 27
                 font.weight: Font.ExtraBold
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
@@ -392,63 +540,33 @@ DLAppPage {
         }
     }
 
-    component SettingsRow: Item {
-        id: settingsRow
+    component ProfileInfoRow: Rectangle {
+        id: infoRow
 
         required property string label
         property string value: ""
         property string iconText: ""
-        property color iconColor: root.blue
-        property color iconBackground: Qt.rgba(51 / 255, 127 / 255, 230 / 255, 0.12)
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 62
-        opacity: enabled ? 1 : 0.55
+        Layout.preferredHeight: 68
+        radius: 16
+        color: root.fieldBg
 
-        Rectangle {
+        RowLayout {
             anchors {
-                left: parent.left
-                right: parent.right
-                bottom: parent.bottom
+                fill: parent
+                leftMargin: 14
+                rightMargin: 14
             }
-            height: 1
-            color: root.line
-            opacity: 0.7
-        }
+            spacing: 12
 
-        Rectangle {
-            id: rowIcon
-
-            anchors {
-                left: parent.left
-                verticalCenter: parent.verticalCenter
+            ProfileIcon {
+                text: infoRow.iconText
             }
-            width: 36
-            height: 36
-            radius: 8
-            color: settingsRow.iconBackground
 
             Text {
-                anchors.centerIn: parent
-                text: settingsRow.iconText
-                color: settingsRow.iconColor
-                font.pixelSize: settingsRow.iconText.length > 1 ? 11 : 16
-                font.weight: Font.ExtraBold
-            }
-        }
-
-        Column {
-            anchors {
-                left: rowIcon.right
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-                leftMargin: 12
-            }
-            spacing: 3
-
-            Text {
-                width: parent.width
-                text: settingsRow.label
+                Layout.fillWidth: true
+                text: infoRow.label
                 color: root.textMain
                 font.pixelSize: 15
                 font.weight: Font.Bold
@@ -456,121 +574,115 @@ DLAppPage {
             }
 
             Text {
-                visible: settingsRow.value.length > 0
-                width: parent.width
-                text: settingsRow.value
+                text: infoRow.value
+                textFormat: Text.PlainText
                 color: root.textMuted
-                font.pixelSize: 13
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
                 elide: Text.ElideRight
             }
         }
     }
 
-    component ActionRow: Item {
+    component ProfileActionRow: AbstractButton {
         id: actionRow
 
         required property string label
         property string value: ""
         property string iconText: ""
-        property string buttonText: ""
-        property color buttonColor: root.blue
-        property color iconColor: root.blue
-        property color iconBackground: Qt.rgba(51 / 255, 127 / 255, 230 / 255, 0.12)
-
-        signal triggered()
+        property string actionText: ""
+        property bool destructive: false
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 68
+        implicitHeight: value.length > 0 ? 78 : 66
+        leftPadding: 14
+        rightPadding: 14
+        topPadding: 8
+        bottomPadding: 8
+        hoverEnabled: true
+        focusPolicy: Qt.TabFocus
 
-        Rectangle {
-            anchors {
-                left: parent.left
-                right: parent.right
-                bottom: parent.bottom
-            }
-            height: 1
-            color: root.line
-            opacity: 0.7
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.description: value
+
+        background: Rectangle {
+            radius: 16
+            color: actionRow.down
+                   ? (actionRow.destructive ? "#f9dfe2" : "#e8eef8")
+                   : (actionRow.hovered ? "#f0f2f6" : root.fieldBg)
+            border.color: actionRow.activeFocus ? root.blue : "transparent"
+            border.width: actionRow.activeFocus ? 2 : 0
         }
 
-        Rectangle {
-            id: actionIcon
+        contentItem: RowLayout {
+            spacing: 12
 
-            anchors {
-                left: parent.left
-                verticalCenter: parent.verticalCenter
-            }
-            width: 36
-            height: 36
-            radius: 8
-            color: actionRow.iconBackground
-
-            Text {
-                anchors.centerIn: parent
+            ProfileIcon {
                 text: actionRow.iconText
-                color: actionRow.iconColor
-                font.pixelSize: actionRow.iconText.length > 1 ? 11 : 17
-                font.weight: Font.ExtraBold
+                foreground: actionRow.destructive ? root.red : root.blue
+                backgroundColor: actionRow.destructive ? root.redSoft : "#e8f0fc"
             }
-        }
 
-        Column {
-            anchors {
-                left: actionIcon.right
-                right: actionButton.left
-                verticalCenter: parent.verticalCenter
-                leftMargin: 12
-                rightMargin: 10
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+
+                Text {
+                    Layout.fillWidth: true
+                    text: actionRow.label
+                    color: actionRow.destructive ? root.red : root.textMain
+                    font.pixelSize: 15
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    visible: actionRow.value.length > 0
+                    Layout.fillWidth: true
+                    text: actionRow.value
+                    color: root.textMuted
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
             }
-            spacing: 3
 
             Text {
-                width: parent.width
-                text: actionRow.label
-                color: root.textMain
-                font.pixelSize: 15
+                visible: actionRow.actionText.length > 0 && actionRow.width >= 300
+                text: actionRow.actionText
+                color: actionRow.destructive ? root.red : root.blue
+                font.pixelSize: 13
                 font.weight: Font.Bold
                 elide: Text.ElideRight
             }
 
             Text {
-                visible: actionRow.value.length > 0
-                width: parent.width
-                text: actionRow.value
-                color: root.textMuted
-                font.pixelSize: 13
-                elide: Text.ElideRight
+                text: "›"
+                color: actionRow.destructive ? root.red : root.textMuted
+                font.pixelSize: 24
+                font.weight: Font.DemiBold
             }
         }
+    }
 
-        Button {
-            id: actionButton
+    component ProfileIcon: Rectangle {
+        id: profileIcon
 
-            anchors {
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-            }
-            width: 86
-            height: 38
-            text: actionRow.buttonText
-            font.pixelSize: 13
-            font.weight: Font.Bold
+        required property string text
+        property color foreground: root.blue
+        property color backgroundColor: "#e8f0fc"
 
-            background: Rectangle {
-                radius: 8
-                color: actionRow.buttonColor
-            }
+        Layout.preferredWidth: 40
+        Layout.preferredHeight: 40
+        radius: 12
+        color: profileIcon.backgroundColor
 
-            contentItem: Text {
-                text: actionButton.text
-                color: "white"
-                font: actionButton.font
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-            }
-
-            onClicked: actionRow.triggered()
+        Text {
+            anchors.centerIn: parent
+            text: profileIcon.text
+            color: profileIcon.foreground
+            font.pixelSize: profileIcon.text.length > 1 ? 10 : 17
+            font.weight: Font.ExtraBold
         }
     }
 }

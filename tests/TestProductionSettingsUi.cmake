@@ -1,8 +1,13 @@
 if(NOT EXISTS "${SETTINGS_QML}")
-    message(FATAL_ERROR "Settings QML not found: ${SETTINGS_QML}")
+    message(FATAL_ERROR "Profile QML not found: ${SETTINGS_QML}")
 endif()
 
-file(READ "${SETTINGS_QML}" settings_qml)
+if(NOT EXISTS "${BOTTOM_NAVIGATION_QML}")
+    message(FATAL_ERROR "Bottom navigation QML not found: ${BOTTOM_NAVIGATION_QML}")
+endif()
+
+file(READ "${SETTINGS_QML}" profile_qml)
+file(READ "${BOTTOM_NAVIGATION_QML}" bottom_navigation_qml)
 
 set(hidden_file_transfer_markers
     "Sync requested."
@@ -17,33 +22,73 @@ set(hidden_file_transfer_markers
 )
 
 foreach(marker IN LISTS hidden_file_transfer_markers)
-    string(FIND "${settings_qml}" "${marker}" marker_position)
+    string(FIND "${profile_qml}" "${marker}" marker_position)
     if(NOT marker_position EQUAL -1)
-        message(FATAL_ERROR "Production settings still expose file transfer marker: ${marker}")
+        message(FATAL_ERROR "Production Profile still exposes file transfer marker: ${marker}")
     endif()
 endforeach()
 
-set(required_unrelated_settings
-    "Statistics"
-    "Synchronization"
+set(unsupported_reference_features
+    "Sounds"
+    "Notifications"
+    "Share with Friends"
+    "Help & Support"
+    "day streak"
+)
+
+foreach(marker IN LISTS unsupported_reference_features)
+    string(FIND "${profile_qml}" "${marker}" marker_position)
+    if(NOT marker_position EQUAL -1)
+        message(FATAL_ERROR "Profile exposes an unsupported reference feature: ${marker}")
+    endif()
+endforeach()
+
+set(required_profile_markers
+    "text: \"Profile\""
+    "profileAccountHeader"
+    "appStateManager.accountEmail"
+    "profileStatisticsSection"
+    "profileSynchronizationSection"
+    "profileAccountSection"
+    "profileDataSection"
+    "radius: 22"
     "appStateManager.syncStatus"
     "appStateManager.syncError"
     "appStateManager.syncBusy"
+    "manualSyncAction"
     "requestManualSync"
-    "Danger zone"
-    "Account"
-    "Sign out"
+    "deleteAllAction"
+    "deleteAllConfirmation"
+    "appStateManager.deleteAllData()"
+    "signOutAction"
     "signOutConfirmation"
     "appStateManager.signOut()"
-    "Sign in again"
+    "signInAgainAction"
     "reauthentication_required"
     "appStateManager.beginReauthentication()"
     "Your sign-in expired. Your changes are saved on this device. Sign in again to sync."
 )
 
-foreach(marker IN LISTS required_unrelated_settings)
-    string(FIND "${settings_qml}" "${marker}" marker_position)
+foreach(marker IN LISTS required_profile_markers)
+    string(FIND "${profile_qml}" "${marker}" marker_position)
     if(marker_position EQUAL -1)
-        message(FATAL_ERROR "Unrelated production setting was removed: ${marker}")
+        message(FATAL_ERROR "Required Profile behavior or presentation is missing: ${marker}")
     endif()
 endforeach()
+
+string(FIND "${profile_qml}" "text: \"Settings\"" old_heading_position)
+if(NOT old_heading_position EQUAL -1)
+    message(FATAL_ERROR "Profile page still has the old Settings heading")
+endif()
+
+string(FIND "${bottom_navigation_qml}" "label: \"Profile\"" profile_label_position)
+if(profile_label_position EQUAL -1)
+    message(FATAL_ERROR "Bottom navigation does not expose the Profile label")
+endif()
+
+string(FIND "${bottom_navigation_qml}" "label: \"Settings\"" old_label_position)
+if(NOT old_label_position EQUAL -1)
+    message(FATAL_ERROR "Bottom navigation still exposes the Settings label")
+endif()
+
+message(STATUS "Production Profile UI checks passed")

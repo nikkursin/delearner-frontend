@@ -42,10 +42,20 @@ foreach(required_navigation_snippet
     endif()
 endforeach()
 
-foreach(forbidden_route_label "Home" "Profile")
+foreach(forbidden_route_label "Home")
     string(FIND "${bottom_navigation_qml}" "${forbidden_route_label}" label_position)
     if(NOT label_position EQUAL -1)
         message(FATAL_ERROR "Out-of-scope route was introduced: ${forbidden_route_label}")
+    endif()
+endforeach()
+
+foreach(required_profile_destination_snippet
+        "label: \"Profile\""
+        "profile_icon.svg"
+        "Accessible.name: label")
+    string(FIND "${bottom_navigation_qml}" "${required_profile_destination_snippet}" snippet_position)
+    if(snippet_position EQUAL -1)
+        message(FATAL_ERROR "Profile destination is missing: ${required_profile_destination_snippet}")
     endif()
 endforeach()
 

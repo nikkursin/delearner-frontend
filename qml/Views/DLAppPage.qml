@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Felgo
+import Felgo as Felgo
 import "../Components"
 
 Page {
@@ -34,7 +34,7 @@ Page {
     }
 
     function safeAreaInset(edge) {
-        var insets = NativeUtils.safeAreaInsets;
+        var insets = Felgo.NativeUtils.safeAreaInsets;
         if (insets && insets[edge] !== undefined && insets[edge] !== null) {
             var inset = Number(insets[edge]);
             return isNaN(inset) ? 0 : Math.max(0, inset);
@@ -71,6 +71,7 @@ Page {
 
         Flickable {
             id: flickable
+            objectName: "pageFlickable"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
