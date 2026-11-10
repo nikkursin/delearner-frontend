@@ -56,6 +56,8 @@ App {
            anchors.fill: parent
 
            sourceComponent: {
+               if (!appStateManager)
+                   return startupLoadingPage
                switch (appStateManager.currentScreen) {
                case 0:
                    return startupLoadingPage

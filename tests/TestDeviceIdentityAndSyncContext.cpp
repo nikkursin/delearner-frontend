@@ -27,6 +27,8 @@ private slots:
     void generatedDeviceIdSurvivesStoreReload();
     void registeredDeviceContextPersistsWithSession();
     void signInRegistersAndPersistsDeviceContext();
+    void orphanedDeviceClaimConflictRotatesOnceAndCompletesRegistration();
+    void differentAccountCannotReplacePersistedLocalSession();
     void deviceRegistrationFailureRetainsDiagnosticsAndRedactsSecrets();
     void syncRequestsRequireRegisteredDevice();
     void syncRequestsAttachBearerAndDeviceContext();
@@ -237,6 +239,92 @@ void TestDeviceIdentityAndSyncContext::signInRegistersAndPersistsDeviceContext()
     DLClientAuthService restarted(sessionPath);
     QCOMPARE(restarted.deviceId(), requestedDeviceId);
     QVERIFY(restarted.hasRegisteredDevice());
+}
+
+void TestDeviceIdentityAndSyncContext::orphanedDeviceClaimConflictRotatesOnceAndCompletesRegistration()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString sessionPath = dir.filePath(QStringLiteral("session.json"));
+    DLDeviceIdentityStore legacyIdentity(sessionPath + QStringLiteral(".device.json"));
+    const QString claimedByPreviousAccount = legacyIdentity.deviceId();
+    QVERIFY(!claimedByPreviousAccount.isEmpty());
+
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    DLClientAuthService auth(
+        sessionPath,
+        QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
+    QSignalSpy successSpy(&auth, &DLClientAuthService::authSucceeded);
+    QSignalSpy failureSpy(&auth, &DLClientAuthService::authFailed);
+
+    auth.signIn(QStringLiteral("new-account@example.com"), QStringLiteral("password"));
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
+    readHttpRequest(authSocket.get());
+    writeJsonResponse(authSocket.get(), 200,
+                      QByteArray(R"({"sessionToken":"new-token","tokenType":"Bearer","userId":"91db7e9e-f023-44f3-a8e0-cef3e741f1bf"})"));
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> conflictedDeviceSocket(server.nextPendingConnection());
+    const QJsonObject conflictedBody = httpJsonBody(readHttpRequest(conflictedDeviceSocket.get()));
+    QCOMPARE(conflictedBody.value(QStringLiteral("deviceId")).toString(), claimedByPreviousAccount);
+    writeJsonResponse(conflictedDeviceSocket.get(), 409,
+                      QByteArray(R"({"error":"device_claim_conflict","message":"Device belongs to another account."})"));
+
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 1000);
+    std::unique_ptr<QTcpSocket> replacementDeviceSocket(server.nextPendingConnection());
+    const QJsonObject replacementBody = httpJsonBody(readHttpRequest(replacementDeviceSocket.get()));
+    const QString replacementId = replacementBody.value(QStringLiteral("deviceId")).toString();
+    QVERIFY(!replacementId.isEmpty());
+    QVERIFY(replacementId != claimedByPreviousAccount);
+    QJsonObject successBody{
+        {QStringLiteral("deviceId"), replacementId},
+        {QStringLiteral("displayName"), QStringLiteral("Replacement device")}
+    };
+    writeJsonResponse(replacementDeviceSocket.get(), 201,
+                      QJsonDocument(successBody).toJson(QJsonDocument::Compact));
+
+    QTRY_COMPARE(successSpy.count(), 1);
+    QCOMPARE(failureSpy.count(), 0);
+    const std::optional<DLAuthSession> saved = DLAuthSessionStore(sessionPath).load();
+    QVERIFY(saved.has_value());
+    QCOMPARE(saved->deviceId, replacementId);
+    QCOMPARE(DLDeviceIdentityStore(sessionPath + QStringLiteral(".device.json")).deviceId(), replacementId);
+}
+
+void TestDeviceIdentityAndSyncContext::differentAccountCannotReplacePersistedLocalSession()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString sessionPath = dir.filePath(QStringLiteral("session.json"));
+    const DLAuthSession original = validSession();
+    DLAuthSessionStore store(sessionPath);
+    QVERIFY2(store.saveSuccessfulSession(original), qPrintable(store.lastError()));
+
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    DLClientAuthService auth(
+        sessionPath,
+        QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
+    QSignalSpy successSpy(&auth, &DLClientAuthService::authSucceeded);
+    QSignalSpy failureSpy(&auth, &DLClientAuthService::authFailed);
+
+    auth.signIn(QStringLiteral("different-account@example.com"), QStringLiteral("password"));
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
+    readHttpRequest(authSocket.get());
+    writeJsonResponse(authSocket.get(), 200,
+                      QByteArray(R"({"sessionToken":"different-token","tokenType":"Bearer","userId":"91db7e9e-f023-44f3-a8e0-cef3e741f1bf"})"));
+
+    QTRY_COMPARE_WITH_TIMEOUT(failureSpy.count(), 1, 1000);
+    QCOMPARE(successSpy.count(), 0);
+    QVERIFY(!server.waitForNewConnection(150));
+    const std::optional<DLAuthSession> preserved = store.load();
+    QVERIFY(preserved.has_value());
+    QCOMPARE(preserved->userId, original.userId);
+    QCOMPARE(preserved->sessionToken, original.sessionToken);
+    QVERIFY(auth.lastError().contains(QStringLiteral("another account"), Qt::CaseInsensitive));
 }
 
 void TestDeviceIdentityAndSyncContext::deviceRegistrationFailureRetainsDiagnosticsAndRedactsSecrets()

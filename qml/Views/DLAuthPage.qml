@@ -17,7 +17,7 @@ Page {
     Connections {
         target: appStateManager
         function onLastErrorChanged() {
-            errorLabel.text = appStateManager.lastError
+            errorLabel.text = appStateManager ? appStateManager.lastError : ""
         }
     }
 
@@ -52,7 +52,7 @@ Page {
             Layout.fillWidth: true
             placeholderText: "Email"
             inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
-            enabled: !appStateManager.authBusy
+            enabled: !appStateManager || !appStateManager.authBusy
         }
 
         TextField {
@@ -61,7 +61,7 @@ Page {
             Layout.fillWidth: true
             placeholderText: "Password"
             echoMode: TextInput.Password
-            enabled: !appStateManager.authBusy
+            enabled: !appStateManager || !appStateManager.authBusy
         }
 
         RowLayout {
@@ -70,16 +70,16 @@ Page {
 
             Button {
                 Layout.fillWidth: true
-                text: appStateManager.authBusy ? "Signing in..." : "Sign in"
-                enabled: !appStateManager.authBusy
-                onClicked: appStateManager.signIn(emailField.text, passwordField.text)
+                text: appStateManager && appStateManager.authBusy ? "Signing in..." : "Sign in"
+                enabled: !appStateManager || !appStateManager.authBusy
+                onClicked: if (appStateManager) appStateManager.signIn(emailField.text, passwordField.text)
             }
 
             Button {
                 Layout.fillWidth: true
                 text: "Create account"
-                enabled: !appStateManager.authBusy
-                onClicked: appStateManager.registerAccount(emailField.text, passwordField.text)
+                enabled: !appStateManager || !appStateManager.authBusy
+                onClicked: if (appStateManager) appStateManager.registerAccount(emailField.text, passwordField.text)
             }
         }
 
@@ -88,7 +88,7 @@ Page {
             objectName: "authError"
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            text: appStateManager.lastError
+            text: appStateManager ? appStateManager.lastError : ""
             color: root.errorText
             font.pixelSize: 13
             wrapMode: Text.WordWrap

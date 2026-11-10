@@ -47,6 +47,7 @@ private slots:
     void manualDiagnosticSyncUsesExistingCoordinator();
     void offlineManualSyncDoesNotBypassNetworkRestoration();
     void repeatedManualDiagnosticTriggersCoalesceOneFollowUpSync();
+    void invalidSessionStopsRetriesAndResumesPreservedOutboxAfterReauthentication();
     void wordSavedNotificationIsConsumedOnce();
     void wordEditPreservesReviewStatistics();
     void groupEditorPersistsMetadataAndPreservesWordsOnDelete();
@@ -449,6 +450,7 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
     QVERIFY(dir.isValid());
     const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
     const QString authPath = QStringLiteral("%1.auth.json").arg(databasePath);
+    const QString deviceIdentityPath = authPath + QStringLiteral(".device.json");
 
     DLAppStateManager manager;
     manager.init(databasePath);
@@ -468,6 +470,7 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
     std::unique_ptr<QTcpSocket> deviceSocket(server.nextPendingConnection());
     const QByteArray deviceRequest = readHttpRequest(deviceSocket.get());
     const QString requestedDeviceId = httpJsonBody(deviceRequest).value(QStringLiteral("deviceId")).toString();
+    QVERIFY(QFile::exists(deviceIdentityPath));
     writeJsonResponse(deviceSocket.get(), 201, QJsonObject{
         { QStringLiteral("deviceId"), requestedDeviceId },
         { QStringLiteral("displayName"), QStringLiteral("Laptop") }
@@ -486,6 +489,7 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
     QCOMPARE(manager.lastError(), QStringLiteral("Signed in, but could not prepare your vocabulary. Check your connection and sign in to try again."));
     QVERIFY(!QFile::exists(databasePath));
     QVERIFY(!QFile::exists(authPath));
+    QVERIFY(!QFile::exists(deviceIdentityPath));
 }
 
 void TestAppStateAuthBootstrap::firstSignInAdoptsPopulatedLocalVocabularyBeforePullingRemoteState()
@@ -936,6 +940,12 @@ void TestAppStateAuthBootstrap::syncPresentation()
     manager.setNetworkAvailable(false);
     QCOMPARE(manager.syncError(), message);
     manager.setNetworkAvailable(true);
+    if (status == 401) {
+        QCOMPARE(manager.syncStatus(), QStringLiteral("Sign in to sync. Your changes remain on this device."));
+        QCOMPARE(manager.authState(), QStringLiteral("reauthentication_required"));
+        QVERIFY(!server.waitForNewConnection(100));
+        return;
+    }
     QCOMPARE(manager.syncStatus(), QStringLiteral("Syncing…"));
     QCOMPARE(manager.syncError(), message); // Retain the error until recovery succeeds.
     QTRY_VERIFY(server.hasPendingConnections());
@@ -946,6 +956,102 @@ void TestAppStateAuthBootstrap::syncPresentation()
     QVERIFY(manager.syncError().isEmpty());
     QCOMPARE(manager.syncStatus(), QStringLiteral("Sync runs automatically."));
     QVERIFY(statusSpy.count() >= 6);
+}
+
+void TestAppStateAuthBootstrap::invalidSessionStopsRetriesAndResumesPreservedOutboxAfterReauthentication()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("DELEARNER_API_BASE_URL",
+            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    const QString authPath = databasePath + QStringLiteral(".auth.json");
+    DLAuthSessionStore store(authPath);
+    QVERIFY2(store.saveSuccessfulSession(registeredSession()), qPrintable(store.lastError()));
+    QVERIFY2(createExistingLocalDatabase(databasePath), qPrintable(DLDatabaseManager::instance().lastError()));
+
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(databasePath);
+    const QString groupId = manager.createGroup(QStringLiteral("Pending while session expires"));
+    QVERIFY2(!groupId.isEmpty(), qPrintable(manager.lastError()));
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events")), 1);
+
+    manager.setNetworkAvailable(true);
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> rejectedUpload(server.nextPendingConnection());
+    const QByteArray rejectedRequest = readHttpRequest(rejectedUpload.get());
+    QVERIFY(rejectedRequest.startsWith("POST /events "));
+    QCOMPARE(httpJsonBody(rejectedRequest).value(QStringLiteral("events")).toArray().size(), 1);
+    writeJsonResponse(rejectedUpload.get(), 401, QJsonObject{
+        {QStringLiteral("error"), QStringLiteral("invalid_session")},
+        {QStringLiteral("message"), QStringLiteral("Session is no longer valid.")}
+    });
+
+    QTRY_VERIFY(!manager.syncBusy());
+    QCOMPARE(manager.authState(), QStringLiteral("reauthentication_required"));
+    const std::optional<DLAuthSession> rejectedSession = store.load();
+    QVERIFY(rejectedSession.has_value());
+    QVERIFY(rejectedSession->sessionToken.isEmpty());
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events")), 1);
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT send_attempt_count FROM sync_outbox_events")), 1);
+
+    manager.setNetworkAvailable(false);
+    manager.setNetworkAvailable(true);
+    QVERIFY(!manager.requestManualSync());
+    QVERIFY(!server.waitForNewConnection(150));
+
+    manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("new password"));
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(authSocket.get()).startsWith("POST /api/v1/auth/sign-in "));
+    writeJsonResponse(authSocket.get(), 200, QJsonObject{
+        {QStringLiteral("userId"), registeredSession().userId},
+        {QStringLiteral("sessionToken"), QStringLiteral("fresh-token")},
+        {QStringLiteral("tokenType"), QStringLiteral("Bearer")}
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> deviceSocket(server.nextPendingConnection());
+    const QJsonObject deviceRequest = httpJsonBody(readHttpRequest(deviceSocket.get()));
+    const QString deviceId = deviceRequest.value(QStringLiteral("deviceId")).toString();
+    QVERIFY(!deviceId.isEmpty());
+    writeJsonResponse(deviceSocket.get(), 200, QJsonObject{
+        {QStringLiteral("deviceId"), deviceId},
+        {QStringLiteral("displayName"), QStringLiteral("Test device")}
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> resumedUpload(server.nextPendingConnection());
+    const QByteArray resumedRequest = readHttpRequest(resumedUpload.get());
+    QVERIFY(resumedRequest.startsWith("POST /events "));
+    const QJsonArray resumedEvents = httpJsonBody(resumedRequest).value(QStringLiteral("events")).toArray();
+    QCOMPARE(resumedEvents.size(), 1);
+    const QString eventId = resumedEvents.at(0).toObject().value(QStringLiteral("eventId")).toString();
+    writeJsonResponse(resumedUpload.get(), 200, QJsonObject{
+        {QStringLiteral("accepted"), QJsonArray{QJsonObject{
+             {QStringLiteral("eventId"), eventId},
+             {QStringLiteral("serverSequence"), 1},
+             {QStringLiteral("canonical"), QJsonObject{{QStringLiteral("accepted"), true}}}
+         }}},
+        {QStringLiteral("rejected"), QJsonArray{}}
+    });
+
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> pullSocket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(pullSocket.get()).startsWith("GET /events?after=0 "));
+    writeEmptyPullResponse(pullSocket.get());
+
+    QTRY_VERIFY(!manager.syncBusy());
+    QCOMPARE(DLDatabaseManager::instance().selectInt(
+                 QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events")), 0);
+    QCOMPARE(manager.authState(), QStringLiteral("authenticated_session"));
 }
 
 void TestAppStateAuthBootstrap::readableSignInFailure_data()

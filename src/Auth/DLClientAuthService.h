@@ -84,6 +84,7 @@ private:
     QString m_lastBackendErrorCode;
     QString m_lastRequestId;
     QString m_lastTechnicalError;
+    bool m_deviceClaimRetryAttempted = false;
 };
 
 #endif // DLCLIENTAUTHSERVICE_H

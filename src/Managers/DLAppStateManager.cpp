@@ -173,6 +173,22 @@ bool DLAppStateManager::openFreeCore()
                 this, &DLAppStateManager::syncStatusChanged);
         connect(m_syncCoordinator.get(), &DLSyncCoordinator::userFacingErrorChanged,
                 this, &DLAppStateManager::syncStatusChanged);
+        connect(m_syncCoordinator.get(), &DLSyncCoordinator::sessionRejected, this, [this]() {
+            if (!m_authService) {
+                return;
+            }
+            m_authService->recordOnlineSessionRejected();
+            if (!m_authService->lastError().isEmpty()) {
+                setLastError(m_authService->lastError());
+                qCWarning(dlAuth).noquote() << "online_session_rejection_persistence_failure"
+                                            << "technical_error=" + m_authService->lastError();
+                return;
+            }
+            setAuthState(QStringLiteral("reauthentication_required"));
+            qCWarning(dlAuth) << "online_session_rejected"
+                              << "offline_access_preserved=1 pending_outbox_preserved=1";
+            emit syncStatusChanged();
+        });
         connect(m_syncCoordinator.get(), &DLSyncCoordinator::syncFinished, this, [this](bool success) {
             handleSyncFinished(success);
         });

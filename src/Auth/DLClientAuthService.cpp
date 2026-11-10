@@ -153,6 +153,10 @@ bool DLClientAuthService::clearSavedSession()
         setLastError(m_store.lastError());
         return false;
     }
+    if (!m_deviceIdentityStore.clearAll()) {
+        setLastError(m_deviceIdentityStore.lastError());
+        return false;
+    }
 
     setLastError(QString());
     return true;
@@ -199,6 +203,7 @@ void DLClientAuthService::submitEmailPassword(const QString& path, const QString
     const QString operation = path.endsWith(QStringLiteral("register"))
         ? QStringLiteral("register") : QStringLiteral("sign_in");
     resetNetworkDiagnostics();
+    m_deviceClaimRetryAttempted = false;
     const QString trimmedEmail = email.trimmed();
     if (trimmedEmail.isEmpty() || password.isEmpty()) {
         setLastError(QStringLiteral("Email and password are required."));
@@ -302,6 +307,21 @@ void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& e
         return;
     }
 
+    const std::optional<DLAuthSession> persistedSession = m_store.load();
+    if (persistedSession.has_value()
+        && persistedSession->allowsOfflineFreeCore()
+        && persistedSession->userId.trimmed() != session.userId.trimmed()) {
+        setLastError(tr("This device still contains local data for another account. Sign in to that account to keep its pending changes safe."));
+        qCWarning(dlAuth).noquote() << "auth_terminal_failure"
+                                    << "operation=" + operation
+                                    << "phase=account_transition"
+                                    << "request_id=" + m_lastRequestId
+                                    << "code=local_account_mismatch"
+                                    << "pending_data_protected=1";
+        emit authFailed(m_lastError);
+        return;
+    }
+
     qCInfo(dlAuth).noquote() << "auth_response_validated"
                              << "operation=" + operation
                              << "request_id=" + m_lastRequestId
@@ -363,7 +383,30 @@ void DLClientAuthService::handleDeviceRegistrationReply(QNetworkReply* reply, DL
                                 << "duration_ms=" + QString::number(DLDiagnostics::requestDurationMs(reply));
 
     if (reply->error() != QNetworkReply::NoError) {
-        setLastError(tr("Could not authorize this device. Please try signing in again."));
+        const bool orphanedDeviceClaim = m_lastHttpStatus == 409
+            && m_lastBackendErrorCode == QStringLiteral("device_claim_conflict")
+            && !m_deviceClaimRetryAttempted
+            && !m_store.load().has_value();
+        if (orphanedDeviceClaim) {
+            m_deviceClaimRetryAttempted = true;
+            if (!m_deviceIdentityStore.clearAll()) {
+                setLastError(m_deviceIdentityStore.lastError());
+                qCWarning(dlAuth).noquote() << "device_identity_rotation_failure"
+                                            << "request_id=" + m_lastRequestId
+                                            << "technical_error=" + m_lastError;
+                emit authFailed(m_lastError);
+                return;
+            }
+            qCWarning(dlAuth).noquote() << "device_claim_conflict_recovery"
+                                        << "request_id=" + m_lastRequestId
+                                        << "action=rotate_orphan_identity_and_retry";
+            registerAuthenticatedDevice(session);
+            return;
+        }
+
+        setLastError(m_lastBackendErrorCode == QStringLiteral("device_claim_conflict")
+                         ? tr("This device is linked to another account. Sign in to that account to keep its local data safe.")
+                         : tr("Could not authorize this device. Please try signing in again."));
         qCWarning(dlAuth).noquote() << "auth_terminal_failure"
                                     << "phase=device_registration"
                                     << "request_id=" + m_lastRequestId

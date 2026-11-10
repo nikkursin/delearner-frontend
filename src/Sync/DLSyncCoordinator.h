@@ -39,6 +39,7 @@ public:
 signals:
     void syncStarted();
     void syncFinished(bool success);
+    void sessionRejected();
     void syncInProgressChanged();
     void lastErrorChanged();
     void userFacingErrorChanged();
@@ -56,6 +57,7 @@ private:
     void handlePullReply(QNetworkReply* reply);
     void acknowledgeRemoteCursor(qint64 consumedSequence);
     void handleCursorReply(QNetworkReply* reply);
+    void notifyIfSessionRejected(QNetworkReply* reply);
 
     DLDatabaseManager& m_database;
     QUrl m_apiBaseUrl;
