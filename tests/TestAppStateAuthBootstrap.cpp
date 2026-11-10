@@ -51,6 +51,8 @@ private slots:
     void differentAccountRecoveryIsRejectedBeforeDeviceRegistration();
     void pendingOutboxRefusesSignOutWithoutDeletingLocalState();
     void rejectedSessionWithoutPendingWorkSignsOutLocally();
+    void failedRemoteSignOutPreservesLocalAccount_data();
+    void failedRemoteSignOutPreservesLocalAccount();
     void safeSignOutClearsLocalAccountAndNextAccountBootstrapsIsolatedState();
     void wordSavedNotificationIsConsumedOnce();
     void wordEditPreservesReviewStatistics();
@@ -1151,6 +1153,63 @@ void TestAppStateAuthBootstrap::rejectedSessionWithoutPendingWorkSignsOutLocally
     QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
     QVERIFY(!QFile::exists(databasePath));
     QVERIFY(!QFile::exists(authPath));
+}
+
+void TestAppStateAuthBootstrap::failedRemoteSignOutPreservesLocalAccount_data()
+{
+    QTest::addColumn<int>("statusCode");
+    QTest::newRow("route-not-found") << 404;
+    QTest::newRow("network-failure") << 0;
+}
+
+void TestAppStateAuthBootstrap::failedRemoteSignOutPreservesLocalAccount()
+{
+    QFETCH(int, statusCode);
+
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    qputenv("DELEARNER_API_BASE_URL",
+            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+
+    QTemporaryDir dir;
+    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
+    const QString authPath = databasePath + QStringLiteral(".auth.json");
+    DLAuthSessionStore store(authPath);
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    QVERIFY(createExistingLocalDatabase(databasePath));
+
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(databasePath);
+    QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral(R"(
+        INSERT INTO groups (sync_id, name, color_hex, icon_key, created_at, updated_at)
+        VALUES ('166d4f54-8a91-458b-9ac3-e76b91112de4', 'Preserved', '#3366CC', 'default', 1, 1);
+    )")));
+    QCOMPARE(manager.groupCount(), 1);
+
+    if (statusCode == 0) {
+        server.close();
+    }
+    QVERIFY(manager.signOut());
+    if (statusCode != 0) {
+        QTRY_VERIFY(server.hasPendingConnections());
+        std::unique_ptr<QTcpSocket> signOutSocket(server.nextPendingConnection());
+        QVERIFY(readHttpRequest(signOutSocket.get()).startsWith("POST /api/v1/auth/sign-out "));
+        writeJsonResponse(signOutSocket.get(), statusCode, QJsonObject{
+            {QStringLiteral("error"), QStringLiteral("not_found")},
+            {QStringLiteral("message"), QStringLiteral("Route not found.")}
+        });
+    }
+
+    QTRY_VERIFY(!manager.authBusy());
+    QCOMPARE(manager.lastError(),
+             QStringLiteral("Could not sign out safely. Check your connection and try again."));
+    QCOMPARE(manager.groupCount(), 1);
+    QVERIFY(QFile::exists(databasePath));
+    QVERIFY(QFile::exists(authPath));
+    const std::optional<DLAuthSession> preserved = store.load();
+    QVERIFY(preserved.has_value());
+    QCOMPARE(preserved->sessionToken, QStringLiteral("cached-token"));
 }
 
 void TestAppStateAuthBootstrap::safeSignOutClearsLocalAccountAndNextAccountBootstrapsIsolatedState()
