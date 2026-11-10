@@ -28,24 +28,28 @@ foreach(marker IN LISTS hidden_file_transfer_markers)
     endif()
 endforeach()
 
-set(unsupported_reference_features
+set(required_reference_features
+    "Account Info"
     "Sounds"
     "Notifications"
+    "About Us"
     "Share with Friends"
     "Help & Support"
-    "day streak"
+    "Coming soon"
 )
 
-foreach(marker IN LISTS unsupported_reference_features)
+foreach(marker IN LISTS required_reference_features)
     string(FIND "${profile_qml}" "${marker}" marker_position)
-    if(NOT marker_position EQUAL -1)
-        message(FATAL_ERROR "Profile exposes an unsupported reference feature: ${marker}")
+    if(marker_position EQUAL -1)
+        message(FATAL_ERROR "Profile is missing a clearly unavailable reference row: ${marker}")
     endif()
 endforeach()
 
 set(required_profile_markers
     "text: \"Profile\""
     "profileAccountHeader"
+    "profileBackAction"
+    "appStateManager.goHomePage()"
     "appStateManager.accountEmail"
     "profileStatisticsSection"
     "profileSynchronizationSection"
@@ -82,8 +86,8 @@ if(NOT old_heading_position EQUAL -1)
 endif()
 
 string(FIND "${bottom_navigation_qml}" "label: \"Profile\"" profile_label_position)
-if(profile_label_position EQUAL -1)
-    message(FATAL_ERROR "Bottom navigation does not expose the Profile label")
+if(NOT profile_label_position EQUAL -1)
+    message(FATAL_ERROR "Bottom navigation still exposes Profile")
 endif()
 
 string(FIND "${bottom_navigation_qml}" "label: \"Settings\"" old_label_position)

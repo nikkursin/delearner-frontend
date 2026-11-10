@@ -17,7 +17,7 @@ foreach(required_app_page_snippet
         "appStateManager.goGroupsPage()"
         "appStateManager.goAddEditWordPage()"
         "appStateManager.goQuizHomePage()"
-        "appStateManager.goSettingsPage()")
+        "appStateManager.goHomePage()")
     string(FIND "${app_page_qml}" "${required_app_page_snippet}" snippet_position)
     if(snippet_position EQUAL -1)
         message(FATAL_ERROR "Responsive navigation shell is missing: ${required_app_page_snippet}")
@@ -32,31 +32,41 @@ foreach(required_navigation_snippet
         "navigationContentWidth: Math.min(width, 720)"
         "destinationRequested(\"add\")"
         "root.activeTab === destination"
-        "destination: \"words\""
-        "destination: \"groups\""
+        "destination: \"home\""
         "destination: \"quiz\""
-        "destination: \"settings\"")
+        "destination: \"words\""
+        "destination: \"groups\"")
     string(FIND "${bottom_navigation_qml}" "${required_navigation_snippet}" snippet_position)
     if(snippet_position EQUAL -1)
         message(FATAL_ERROR "Bottom navigation is missing: ${required_navigation_snippet}")
     endif()
 endforeach()
 
-foreach(forbidden_route_label "Home")
-    string(FIND "${bottom_navigation_qml}" "${forbidden_route_label}" label_position)
-    if(NOT label_position EQUAL -1)
-        message(FATAL_ERROR "Out-of-scope route was introduced: ${forbidden_route_label}")
+foreach(required_accessibility_snippet
+        "label: \"Home\""
+        "label: \"Quiz\""
+        "label: \"Words\""
+        "label: \"Groups\""
+        "Accessible.name: label")
+    string(FIND "${bottom_navigation_qml}" "${required_accessibility_snippet}" snippet_position)
+    if(snippet_position EQUAL -1)
+        message(FATAL_ERROR "Approved navigation accessibility is missing: ${required_accessibility_snippet}")
     endif()
 endforeach()
 
-foreach(required_profile_destination_snippet
-        "label: \"Profile\""
-        "profile_icon.svg"
-        "Accessible.name: label")
-    string(FIND "${bottom_navigation_qml}" "${required_profile_destination_snippet}" snippet_position)
-    if(snippet_position EQUAL -1)
-        message(FATAL_ERROR "Profile destination is missing: ${required_profile_destination_snippet}")
+foreach(forbidden_profile_destination "destination: \"settings\"" "label: \"Profile\"")
+    string(FIND "${bottom_navigation_qml}" "${forbidden_profile_destination}" snippet_position)
+    if(NOT snippet_position EQUAL -1)
+        message(FATAL_ERROR "Profile remains a bottom-navigation destination: ${forbidden_profile_destination}")
     endif()
 endforeach()
+
+string(FIND "${bottom_navigation_qml}" "destination: \"home\"" home_position)
+string(FIND "${bottom_navigation_qml}" "destination: \"quiz\"" quiz_position)
+string(FIND "${bottom_navigation_qml}" "destination: \"words\"" words_position)
+string(FIND "${bottom_navigation_qml}" "destination: \"groups\"" groups_position)
+if(NOT home_position LESS quiz_position OR NOT quiz_position LESS words_position OR NOT words_position LESS groups_position)
+    message(FATAL_ERROR "Bottom navigation destinations are not ordered Home, Quiz, Words, Groups around the center Add action")
+endif()
 
 message(STATUS "Responsive bottom navigation UI checks passed")

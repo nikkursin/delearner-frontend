@@ -236,8 +236,20 @@ void TestAppStateAuthBootstrap::cleanup()
 void TestAppStateAuthBootstrap::homeRouteCanBeSelected()
 {
     DLAppStateManager manager;
+    QSignalSpy routeSpy(&manager, &DLAppStateManager::currentScreenChanged);
+
     manager.goHomePage();
     QCOMPARE(manager.currentScreen(), DLAppStateManager::HomePage);
+    QCOMPARE(routeSpy.count(), 1);
+
+    manager.goSettingsPage();
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::SettingsPage);
+    manager.goHomePage();
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::HomePage);
+    QCOMPARE(routeSpy.count(), 3);
+
+    manager.goHomePage();
+    QCOMPARE(routeSpy.count(), 3);
 }
 
 void TestAppStateAuthBootstrap::wordEditPreservesReviewStatistics()
@@ -370,7 +382,7 @@ void TestAppStateAuthBootstrap::priorSuccessfulAuthenticationOpensFreeCore()
     DLAppStateManager manager;
     manager.init(databasePath);
 
-    QCOMPARE(manager.currentScreen(), DLAppStateManager::AddEditWordPage);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::HomePage);
     QCOMPARE(manager.authState(), QStringLiteral("authenticated_session"));
     QVERIFY(QFile::exists(databasePath));
 }
@@ -447,7 +459,7 @@ void TestAppStateAuthBootstrap::freshAuthenticatedInstallBootstrapsBeforeOpening
         { QStringLiteral("firstAvailableSequence"), 0 }
     });
 
-    QTRY_COMPARE(manager.currentScreen(), DLAppStateManager::AddEditWordPage);
+    QTRY_COMPARE(manager.currentScreen(), DLAppStateManager::HomePage);
     QCOMPARE(manager.authState(), QStringLiteral("authenticated_session"));
     QVERIFY(!manager.authBusy());
     QVERIFY(QFile::exists(databasePath));
@@ -949,7 +961,7 @@ void TestAppStateAuthBootstrap::syncPresentation()
         {QStringLiteral("error"), code}, {QStringLiteral("message"), QStringLiteral("raw internal diagnostic")}});
     QTRY_VERIFY(!manager.syncBusy());
     QCOMPARE(manager.syncError(), message);
-    QCOMPARE(manager.currentScreen(), DLAppStateManager::AddEditWordPage);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::HomePage);
     manager.loadWords();
     QCOMPARE(manager.syncError(), message); // Ordinary local reads cannot erase sync errors.
     manager.setNetworkAvailable(false);

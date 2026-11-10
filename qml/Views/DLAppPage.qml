@@ -108,7 +108,9 @@ Page {
             bottomInset: root.safeAreaBottom
 
             onDestinationRequested: destination => {
-                if (destination === "words") {
+                if (destination === "home") {
+                    appStateManager.goHomePage();
+                } else if (destination === "words") {
                     appStateManager.goWordsPage();
                 } else if (destination === "groups") {
                     appStateManager.goGroupsPage();
@@ -116,8 +118,6 @@ Page {
                     appStateManager.goAddEditWordPage();
                 } else if (destination === "quiz") {
                     appStateManager.goQuizHomePage();
-                } else if (destination === "settings") {
-                    appStateManager.goSettingsPage();
                 }
             }
         }

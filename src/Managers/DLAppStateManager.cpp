@@ -221,7 +221,7 @@ void DLAppStateManager::enterFreeCoreAfterAuthenticatedStartup(bool requestIniti
 {
     setAuthBusy(false);
     setLastError(QString());
-    navigateTo(AddEditWordPage);
+    navigateTo(HomePage);
     qCInfo(dlAuth).noquote() << "authenticated_startup_terminal_success"
                              << "initial_sync_requested=" + QString::number(requestInitialSync);
     if (requestInitialSync) {

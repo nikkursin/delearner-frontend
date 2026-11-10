@@ -17,6 +17,7 @@ TestCase {
     property int recoveryCalls: 0
     property int signOutCalls: 0
     property int deleteAllCalls: 0
+    property int homeCalls: 0
     property int storedWords: 24
     property int storedGroups: 5
     property bool signOutSucceeds: true
@@ -59,6 +60,7 @@ TestCase {
         function goAddEditWordPage() {}
         function goQuizHomePage() {}
         function goSettingsPage() {}
+        function goHomePage() { tests.homeCalls += 1 }
     }
 
     Component {
@@ -72,6 +74,7 @@ TestCase {
         recoveryCalls = 0
         signOutCalls = 0
         deleteAllCalls = 0
+        homeCalls = 0
         storedWords = 24
         storedGroups = 5
         signOutSucceeds = true
@@ -99,13 +102,34 @@ TestCase {
         var page = createProfile(393, 852)
 
         compare(findChild(page, "profileHeading").text, "Profile")
-        compare(findChild(page, "navigation-settings-label").text, "Profile")
+        compare(findChild(page, "navigation-home-label").text, "Home")
+        verify(findChild(page, "navigation-settings-label") === null)
         compare(findChild(page, "profileAccountLabel").text, "learner@example.com")
         compare(findChild(page, "profileAccountState").text, "Signed in")
         compare(findChild(page, "profileWordsStat").value, "24")
         compare(findChild(page, "profileGroupsStat").value, "5")
         compare(findChild(page, "profileDatabaseSize").value, "1.5 KB")
         verify(!findChild(page, "signInAgainAction").visible)
+
+        var placeholderNames = ["accountInfo", "sounds", "notifications", "aboutUs", "shareWithFriends", "helpSupport"]
+        for (var index = 0; index < placeholderNames.length; ++index) {
+            var placeholder = findChild(page, "profilePlaceholder_" + placeholderNames[index])
+            verify(placeholder !== null)
+            compare(placeholder.enabled, false)
+            compare(placeholder.actionText, "Coming soon")
+        }
+    }
+
+    function test_returnToHomeAndRepeatRouteCycle() {
+        var page = createProfile(393, 852)
+        var back = findChild(page, "profileBackAction")
+        var home = findChild(page, "navigation-home")
+
+        compare(back.Accessible.name, "Back to Home")
+        back.clicked()
+        compare(homeCalls, 1)
+        mouseClick(home, home.width / 2, home.height / 2)
+        compare(homeCalls, 2)
     }
 
     function test_reauthenticationStateAndRecoveryAction() {

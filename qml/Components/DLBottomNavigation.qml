@@ -120,15 +120,15 @@ Item {
         spacing: 0
 
         NavigationItem {
-            destination: "words"
-            label: "Words"
-            iconSource: Qt.resolvedUrl("../../assets/icons/words_list_icon.svg")
+            destination: "home"
+            label: "Home"
+            iconSource: Qt.resolvedUrl("../../assets/icons/home_icon.svg")
         }
 
         NavigationItem {
-            destination: "groups"
-            label: "Groups"
-            iconSource: Qt.resolvedUrl("../../assets/icons/groups_icon.svg")
+            destination: "quiz"
+            label: "Quiz"
+            iconSource: Qt.resolvedUrl("../../assets/icons/quiz_icon.svg")
         }
     }
 
@@ -144,15 +144,15 @@ Item {
         spacing: 0
 
         NavigationItem {
-            destination: "quiz"
-            label: "Quiz"
-            iconSource: Qt.resolvedUrl("../../assets/icons/quiz_icon.svg")
+            destination: "words"
+            label: "Words"
+            iconSource: Qt.resolvedUrl("../../assets/icons/words_list_icon.svg")
         }
 
         NavigationItem {
-            destination: "settings"
-            label: "Profile"
-            iconSource: Qt.resolvedUrl("../../assets/icons/profile_icon.svg")
+            destination: "groups"
+            label: "Groups"
+            iconSource: Qt.resolvedUrl("../../assets/icons/groups_icon.svg")
         }
     }
 
@@ -170,6 +170,10 @@ Item {
         height: root.centerButtonDiameter
         radius: width / 2
         color: addMouseArea.pressed ? "#303036" : root.selectedColor
+
+        Accessible.role: Accessible.Button
+        Accessible.name: "Add Word"
+        Accessible.onPressAction: root.destinationRequested("add")
 
         Rectangle {
             anchors.centerIn: parent

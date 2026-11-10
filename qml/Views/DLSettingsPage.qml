@@ -10,7 +10,7 @@ DLAppPage {
 
     title: ""
     showHeader: false
-    activeTab: "settings"
+    activeTab: "home"
     pagePadding: width < 390 ? 16 : 20
     pageTopPadding: 14
     pageBottomPadding: 18
@@ -162,120 +162,103 @@ DLAppPage {
     }
 
     Item {
-        Layout.fillWidth: true
-        Layout.maximumWidth: root.profileMaxWidth
-        Layout.alignment: Qt.AlignHCenter
-        Layout.preferredHeight: 76
-
-        Column {
-            anchors {
-                left: parent.left
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-            }
-            spacing: 4
-
-            Text {
-                objectName: "profileHeading"
-
-                width: parent.width
-                text: "Profile"
-                color: root.textMain
-                font.pixelSize: 34
-                font.weight: Font.ExtraBold
-                elide: Text.ElideRight
-                Accessible.role: Accessible.Heading
-                Accessible.name: text
-            }
-
-            Text {
-                width: parent.width
-                text: "Your account, learning data and synchronization"
-                color: root.textMuted
-                font.pixelSize: 14
-                wrapMode: Text.WordWrap
-            }
-        }
-    }
-
-    Rectangle {
         id: accountHeader
         objectName: "profileAccountHeader"
 
         Layout.fillWidth: true
         Layout.maximumWidth: root.profileMaxWidth
         Layout.alignment: Qt.AlignHCenter
-        Layout.bottomMargin: 18
-        implicitHeight: accountHeaderLayout.implicitHeight + 40
-        radius: 22
-        color: root.cardBg
-        border.color: root.line
-        border.width: 1
+        Layout.preferredHeight: root.width < 390 ? 190 : 210
+        Layout.bottomMargin: 16
 
-        RowLayout {
-            id: accountHeaderLayout
-
+        AbstractButton {
+            id: backAction
+            objectName: "profileBackAction"
             anchors {
                 left: parent.left
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-                leftMargin: root.width < 390 ? 18 : 24
-                rightMargin: root.width < 390 ? 18 : 24
+                top: parent.top
+                topMargin: 4
             }
-            spacing: 16
+            width: 44
+            height: 44
+            focusPolicy: Qt.TabFocus
+            Accessible.role: Accessible.Button
+            Accessible.name: "Back to Home"
+            onClicked: appStateManager.goHomePage()
+
+            background: Rectangle {
+                radius: 15
+                color: backAction.down ? "#e3e5e9" : root.cardBg
+                border.color: backAction.activeFocus ? root.blue : root.line
+                border.width: 1
+            }
+
+            contentItem: Text {
+                text: "‹"
+                color: root.textMain
+                font.pixelSize: 31
+                font.weight: Font.Medium
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 96, 440)
+            spacing: 5
 
             Rectangle {
-                Layout.preferredWidth: root.width < 390 ? 62 : 72
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: root.width < 390 ? 82 : 94
                 Layout.preferredHeight: width
                 radius: width / 2
-                color: root.blue
+                color: "#202124"
+                border.color: "#ffffff"
+                border.width: 4
 
                 Text {
                     anchors.centerIn: parent
                     text: root.accountInitials(root.accountLabel)
                     color: "white"
-                    font.pixelSize: parent.width < 70 ? 21 : 25
+                    font.pixelSize: parent.width < 90 ? 25 : 29
                     font.weight: Font.ExtraBold
                 }
             }
 
-            ColumnLayout {
+            Text {
+                objectName: "profileHeading"
                 Layout.fillWidth: true
-                spacing: 5
+                text: "Profile"
+                color: root.textMain
+                font.pixelSize: root.width < 390 ? 25 : 28
+                font.weight: Font.ExtraBold
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
 
-                Text {
-                    objectName: "profileAccountLabel"
+            Text {
+                objectName: "profileAccountLabel"
+                Layout.fillWidth: true
+                text: root.accountLabel
+                textFormat: Text.PlainText
+                color: root.textMuted
+                font.pixelSize: 14
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideMiddle
+            }
 
-                    Layout.fillWidth: true
-                    text: root.accountLabel
-                    textFormat: Text.PlainText
-                    color: root.textMain
-                    font.pixelSize: root.width < 390 ? 18 : 20
-                    font.weight: Font.ExtraBold
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    objectName: "profileAccountState"
-
-                    Layout.fillWidth: true
-                    text: root.reauthenticationRequired ? "Sign-in required" : "Signed in"
-                    color: root.reauthenticationRequired ? root.amber : root.green
-                    font.pixelSize: 14
-                    font.weight: Font.Bold
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: root.reauthenticationRequired
-                          ? "Your local changes are safe. Sign in again to resume sync."
-                          : "Your learning data is available on this device."
-                    color: root.textMuted
-                    font.pixelSize: 13
-                    lineHeight: 1.2
-                    wrapMode: Text.WordWrap
-                }
+            Text {
+                objectName: "profileAccountState"
+                Layout.fillWidth: true
+                text: root.reauthenticationRequired ? "Sign-in required" : "Signed in"
+                color: root.reauthenticationRequired ? root.amber : root.green
+                font.pixelSize: 13
+                font.weight: Font.Bold
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
             }
         }
     }
@@ -309,6 +292,66 @@ DLAppPage {
             font.pixelSize: 14
             font.weight: Font.DemiBold
             wrapMode: Text.WordWrap
+        }
+    }
+
+    ProfileSectionCard {
+        objectName: "profileReferenceSection"
+        title: "Account & app"
+        subtitle: "More profile features are planned"
+
+        ProfileActionRow {
+            objectName: "profilePlaceholder_accountInfo"
+            label: "Account Info"
+            value: "Account details are not available yet"
+            iconText: "ID"
+            actionText: "Coming soon"
+            enabled: false
+        }
+
+        ProfileActionRow {
+            objectName: "profilePlaceholder_sounds"
+            label: "Sounds"
+            value: "Sound preferences are not available yet"
+            iconText: "♪"
+            actionText: "Coming soon"
+            enabled: false
+        }
+
+        ProfileActionRow {
+            objectName: "profilePlaceholder_notifications"
+            label: "Notifications"
+            value: "Notification preferences are not available yet"
+            iconText: "!"
+            actionText: "Coming soon"
+            enabled: false
+        }
+
+        ProfileActionRow {
+            objectName: "profilePlaceholder_aboutUs"
+            label: "About Us"
+            value: "Product information is not available yet"
+            iconText: "i"
+            actionText: "Coming soon"
+            enabled: false
+        }
+
+        ProfileActionRow {
+            objectName: "profilePlaceholder_shareWithFriends"
+            label: "Share with Friends"
+            value: "Sharing is not available yet"
+            iconText: "↗"
+            actionText: "Coming soon"
+            enabled: false
+        }
+
+        ProfileActionRow {
+            objectName: "profilePlaceholder_helpSupport"
+            label: "Help & Support"
+            value: "Support tools are not available yet"
+            iconText: "?"
+            actionText: "Coming soon"
+            enabled: false
         }
     }
 
@@ -601,6 +644,7 @@ DLAppPage {
         bottomPadding: 8
         hoverEnabled: true
         focusPolicy: Qt.TabFocus
+        opacity: enabled ? 1 : 0.72
 
         Accessible.role: Accessible.Button
         Accessible.name: label
