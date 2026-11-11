@@ -1,5 +1,6 @@
 import Felgo
 import QtQuick
+import QtQuick.Window
 import "Pages"
 import "Helper"
 import "Components"
@@ -50,6 +51,34 @@ App {
     // }
 
     id: app
+
+    readonly property bool manageMobileViewport: Qt.platform.os === "ios"
+    readonly property bool landscapeOrientation: app.Screen.orientation === Qt.LandscapeOrientation
+                                                   || app.Screen.orientation === Qt.InvertedLandscapeOrientation
+    readonly property real mobileViewportWidth: landscapeOrientation
+                                                ? Math.max(app.Screen.width, app.Screen.height)
+                                                : Math.min(app.Screen.width, app.Screen.height)
+    readonly property real mobileViewportHeight: landscapeOrientation
+                                                 ? Math.min(app.Screen.width, app.Screen.height)
+                                                 : Math.max(app.Screen.width, app.Screen.height)
+
+    visibility: manageMobileViewport ? Window.FullScreen : Window.AutomaticVisibility
+
+    Binding {
+        target: app
+        property: "width"
+        value: app.mobileViewportWidth
+        when: app.manageMobileViewport
+        restoreMode: Binding.RestoreNone
+    }
+
+    Binding {
+        target: app
+        property: "height"
+        value: app.mobileViewportHeight
+        when: app.manageMobileViewport
+        restoreMode: Binding.RestoreNone
+    }
 
        Loader {
            id: screenLoader

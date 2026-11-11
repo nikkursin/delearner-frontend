@@ -9,12 +9,16 @@ Item {
 
     property string activeTab: ""
     property real bottomInset: 0
+    property real leftInset: 0
+    property real rightInset: 0
 
     readonly property real shelfTop: 26
     readonly property real centerButtonDiameter: 58
     readonly property real navigationBodyHeight: centerButtonDiameter
     readonly property real centerClearance: centerButtonDiameter + 36
-    readonly property real navigationContentWidth: Math.min(width, 720)
+    readonly property real availableWidth: Math.max(0, width - Math.max(0, leftInset) - Math.max(0, rightInset))
+    readonly property real navigationContentWidth: Math.min(availableWidth, 720)
+    readonly property real navigationContentLeft: Math.max(0, leftInset) + (availableWidth - navigationContentWidth) / 2
     readonly property real sideRegionWidth: Math.max(0, (navigationContentWidth - centerClearance) / 2)
 
     readonly property color shelfColor: "#ffffff"
@@ -108,94 +112,102 @@ Item {
         }
     }
 
-    RowLayout {
-        anchors {
-            right: parent.horizontalCenter
-            bottom: parent.bottom
-            rightMargin: root.centerClearance / 2
-            bottomMargin: root.bottomInset
-        }
-        width: root.sideRegionWidth
-        height: root.navigationBodyHeight
-        spacing: 0
+    Item {
+        id: navigationContent
 
-        NavigationItem {
-            destination: "home"
-            label: "Home"
-            iconSource: Qt.resolvedUrl("../../assets/icons/home_icon.svg")
-        }
+        x: root.navigationContentLeft
+        width: root.navigationContentWidth
+        height: parent.height
 
-        NavigationItem {
-            destination: "quiz"
-            label: "Quiz"
-            iconSource: Qt.resolvedUrl("../../assets/icons/quiz_icon.svg")
-        }
-    }
+        RowLayout {
+            anchors {
+                right: parent.horizontalCenter
+                bottom: parent.bottom
+                rightMargin: root.centerClearance / 2
+                bottomMargin: root.bottomInset
+            }
+            width: root.sideRegionWidth
+            height: root.navigationBodyHeight
+            spacing: 0
 
-    RowLayout {
-        anchors {
-            left: parent.horizontalCenter
-            bottom: parent.bottom
-            leftMargin: root.centerClearance / 2
-            bottomMargin: root.bottomInset
-        }
-        width: root.sideRegionWidth
-        height: root.navigationBodyHeight
-        spacing: 0
+            NavigationItem {
+                destination: "home"
+                label: "Home"
+                iconSource: Qt.resolvedUrl("../../assets/icons/home_icon.svg")
+            }
 
-        NavigationItem {
-            destination: "words"
-            label: "Words"
-            iconSource: Qt.resolvedUrl("../../assets/icons/words_list_icon.svg")
+            NavigationItem {
+                destination: "quiz"
+                label: "Quiz"
+                iconSource: Qt.resolvedUrl("../../assets/icons/quiz_icon.svg")
+            }
         }
 
-        NavigationItem {
-            destination: "groups"
-            label: "Groups"
-            iconSource: Qt.resolvedUrl("../../assets/icons/groups_icon.svg")
-        }
-    }
+        RowLayout {
+            anchors {
+                left: parent.horizontalCenter
+                bottom: parent.bottom
+                leftMargin: root.centerClearance / 2
+                bottomMargin: root.bottomInset
+            }
+            width: root.sideRegionWidth
+            height: root.navigationBodyHeight
+            spacing: 0
 
-    Rectangle {
-        id: addButton
+            NavigationItem {
+                destination: "words"
+                label: "Words"
+                iconSource: Qt.resolvedUrl("../../assets/icons/words_list_icon.svg")
+            }
 
-        objectName: "navigation-add"
-
-        anchors {
-            horizontalCenter: parent.horizontalCenter
-            top: parent.top
-            topMargin: 2
-        }
-        width: root.centerButtonDiameter
-        height: root.centerButtonDiameter
-        radius: width / 2
-        color: addMouseArea.pressed ? "#303036" : root.selectedColor
-
-        Accessible.role: Accessible.Button
-        Accessible.name: "Add Word"
-        Accessible.onPressAction: root.destinationRequested("add")
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: 24
-            height: 2
-            radius: 1
-            color: "#ffffff"
+            NavigationItem {
+                destination: "groups"
+                label: "Groups"
+                iconSource: Qt.resolvedUrl("../../assets/icons/groups_icon.svg")
+            }
         }
 
         Rectangle {
-            anchors.centerIn: parent
-            width: 2
-            height: 24
-            radius: 1
-            color: "#ffffff"
-        }
+            id: addButton
 
-        MouseArea {
-            id: addMouseArea
+            objectName: "navigation-add"
 
-            anchors.fill: parent
-            onClicked: root.destinationRequested("add")
+            anchors {
+                horizontalCenter: parent.horizontalCenter
+                top: parent.top
+                topMargin: 2
+            }
+            width: root.centerButtonDiameter
+            height: root.centerButtonDiameter
+            radius: width / 2
+            color: addMouseArea.pressed ? "#303036" : root.selectedColor
+
+            Accessible.role: Accessible.Button
+            Accessible.name: "Add Word"
+            Accessible.onPressAction: root.destinationRequested("add")
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 24
+                height: 2
+                radius: 1
+                color: "#ffffff"
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 2
+                height: 24
+                radius: 1
+                color: "#ffffff"
+            }
+
+            MouseArea {
+                id: addMouseArea
+
+                anchors.fill: parent
+                onClicked: root.destinationRequested("add")
+            }
         }
     }
 }

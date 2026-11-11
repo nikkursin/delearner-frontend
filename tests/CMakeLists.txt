@@ -60,8 +60,11 @@ add_test(
 add_test(
     NAME TestResponsiveNavigationUi
     COMMAND "${CMAKE_COMMAND}"
+            -DMAIN_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Main.qml
             -DAPP_PAGE_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLAppPage.qml
             -DBOTTOM_NAVIGATION_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Components/DLBottomNavigation.qml
+            -DAPP_CONFIG_JSON=${CMAKE_CURRENT_SOURCE_DIR}/../qml/config.json
+            -DIOS_INFO_PLIST=${CMAKE_CURRENT_SOURCE_DIR}/../ios/Project-Info.plist
             -P ${CMAKE_CURRENT_SOURCE_DIR}/TestResponsiveNavigationUi.cmake
 )
 
@@ -162,5 +165,13 @@ if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
                 -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_Home.qml"
                 -platform offscreen)
     set_tests_properties(TestHomeUi PROPERTIES
+        ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic")
+
+    add_test(NAME TestResponsiveShellUi
+        COMMAND "${DELEARNER_QMLTESTRUNNER}"
+                -import "${CMAKE_CURRENT_SOURCE_DIR}/qml/imports"
+                -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_ResponsiveShell.qml"
+                -platform offscreen)
+    set_tests_properties(TestResponsiveShellUi PROPERTIES
         ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic")
 endif()

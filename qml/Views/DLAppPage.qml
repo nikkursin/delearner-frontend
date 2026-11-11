@@ -18,9 +18,12 @@ Page {
     property int pageTopPadding: 18
     property int pageBottomPadding: 6
     property color pageBackground: root.bg
+    property var safeAreaInsetsOverride: null
 
     readonly property real safeAreaTop: root.safeAreaInset("top")
     readonly property real safeAreaBottom: root.safeAreaInset("bottom")
+    readonly property real safeAreaLeft: root.safeAreaInset("left")
+    readonly property real safeAreaRight: root.safeAreaInset("right")
 
     readonly property color bg: "#f6f7fb"
     readonly property color cardBg: "#ffffff"
@@ -34,7 +37,7 @@ Page {
     }
 
     function safeAreaInset(edge) {
-        var insets = Felgo.NativeUtils.safeAreaInsets;
+        var insets = root.safeAreaInsetsOverride || Felgo.NativeUtils.safeAreaInsets;
         if (insets && insets[edge] !== undefined && insets[edge] !== null) {
             var inset = Number(insets[edge]);
             return isNaN(inset) ? 0 : Math.max(0, inset);
@@ -90,8 +93,8 @@ Page {
                 anchors {
                     left: parent.left
                     right: parent.right
-                    leftMargin: root.pagePadding
-                    rightMargin: root.pagePadding
+                    leftMargin: root.pagePadding + root.safeAreaLeft
+                    rightMargin: root.pagePadding + root.safeAreaRight
                     top: parent.top
                     topMargin: root.showHeader ? root.pageTopPadding : root.safeAreaTop + root.pageTopPadding
                 }
@@ -100,12 +103,15 @@ Page {
 
         DLBottomNavigation {
             id: bottomNavigation
+            objectName: "bottomNavigation"
 
             Layout.fillWidth: true
             visible: root.showBottomNavigation
             Layout.preferredHeight: visible ? implicitHeight : 0
             activeTab: root.activeTab
             bottomInset: root.safeAreaBottom
+            leftInset: root.safeAreaLeft
+            rightInset: root.safeAreaRight
 
             onDestinationRequested: destination => {
                 if (destination === "home") {

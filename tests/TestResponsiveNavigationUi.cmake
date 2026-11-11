@@ -1,3 +1,7 @@
+if(NOT EXISTS "${MAIN_QML}")
+    message(FATAL_ERROR "Main.qml was not found: ${MAIN_QML}")
+endif()
+
 if(NOT EXISTS "${APP_PAGE_QML}")
     message(FATAL_ERROR "DLAppPage.qml was not found: ${APP_PAGE_QML}")
 endif()
@@ -6,13 +10,53 @@ if(NOT EXISTS "${BOTTOM_NAVIGATION_QML}")
     message(FATAL_ERROR "DLBottomNavigation.qml was not found: ${BOTTOM_NAVIGATION_QML}")
 endif()
 
+if(NOT EXISTS "${APP_CONFIG_JSON}")
+    message(FATAL_ERROR "Felgo application config was not found: ${APP_CONFIG_JSON}")
+endif()
+
+if(NOT EXISTS "${IOS_INFO_PLIST}")
+    message(FATAL_ERROR "iOS application plist was not found: ${IOS_INFO_PLIST}")
+endif()
+
+file(READ "${MAIN_QML}" main_qml)
 file(READ "${APP_PAGE_QML}" app_page_qml)
 file(READ "${BOTTOM_NAVIGATION_QML}" bottom_navigation_qml)
+file(READ "${APP_CONFIG_JSON}" app_config_json)
+file(READ "${IOS_INFO_PLIST}" ios_info_plist)
+
+string(FIND "${app_config_json}" "\"orientation\": \"auto\"" auto_orientation_position)
+if(auto_orientation_position EQUAL -1)
+    message(FATAL_ERROR "Felgo application configuration does not allow viewport orientation changes")
+endif()
+
+foreach(required_orientation
+        "UIInterfaceOrientationPortrait"
+        "UIInterfaceOrientationLandscapeLeft"
+        "UIInterfaceOrientationLandscapeRight")
+    string(FIND "${ios_info_plist}" "${required_orientation}" orientation_position)
+    if(orientation_position EQUAL -1)
+        message(FATAL_ERROR "iOS application metadata is missing: ${required_orientation}")
+    endif()
+endforeach()
+
+foreach(required_root_window_snippet
+        "visibility: manageMobileViewport ? Window.FullScreen : Window.AutomaticVisibility"
+        "app.Screen.orientation === Qt.LandscapeOrientation"
+        "app.Screen.orientation === Qt.InvertedLandscapeOrientation"
+        "value: app.mobileViewportWidth"
+        "value: app.mobileViewportHeight")
+    string(FIND "${main_qml}" "${required_root_window_snippet}" snippet_position)
+    if(snippet_position EQUAL -1)
+        message(FATAL_ERROR "Responsive root window is missing: ${required_root_window_snippet}")
+    endif()
+endforeach()
 
 foreach(required_app_page_snippet
         "DLBottomNavigation {"
         "activeTab: root.activeTab"
         "bottomInset: root.safeAreaBottom"
+        "leftInset: root.safeAreaLeft"
+        "rightInset: root.safeAreaRight"
         "appStateManager.goWordsPage()"
         "appStateManager.goGroupsPage()"
         "appStateManager.goAddEditWordPage()"
@@ -29,7 +73,8 @@ foreach(required_navigation_snippet
         "context.bezierCurveTo"
         "navigationBodyHeight: centerButtonDiameter"
         "implicitHeight: shelfTop + navigationBodyHeight + Math.max(0, bottomInset)"
-        "navigationContentWidth: Math.min(width, 720)"
+        "availableWidth: Math.max(0, width - Math.max(0, leftInset) - Math.max(0, rightInset))"
+        "navigationContentWidth: Math.min(availableWidth, 720)"
         "destinationRequested(\"add\")"
         "root.activeTab === destination"
         "destination: \"home\""
