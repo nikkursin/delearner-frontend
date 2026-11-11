@@ -128,25 +128,54 @@ TestCase {
     function test_recentDatesComeFromInjectedState() {
         var page = createHome(393, 852, {
             currentStreak: 2,
-            completedDates: ["2026-11-10", "2026-11-08"],
+            completedDates: ["2026-11-11", "2026-11-09"],
             completedToday: true,
-            today: "2026-11-10"
+            today: "2026-11-11"
         })
 
-        compare(findChild(page, "homeDateLabel_2026-11-04").text, "4")
-        compare(findChild(page, "homeDateLabel_2026-11-10").text, "10")
-        compare(findChild(page, "homeDateState_2026-11-10").color, "#1d1d1d")
-        compare(findChild(page, "homeDateState_2026-11-08").color, "#1d1d1d")
-        compare(findChild(page, "homeDateState_2026-11-09").color, "#f2f2f2")
+        compare(findChild(page, "homeDateLabel_2026-11-05").text, "5")
+        compare(findChild(page, "homeDateLabel_2026-11-11").text, "11")
+        compare(findChild(page, "homeDateState_2026-11-11").color, "#1d1d1d")
+        compare(findChild(page, "homeDateState_2026-11-09").color, "#1d1d1d")
+        compare(findChild(page, "homeDateState_2026-11-10").color, "#f2f2f2")
+
+        var previousX = -1
+        for (var day = 5; day <= 11; ++day) {
+            var label = findChild(page, "homeDateLabel_2026-11-"
+                                  + String(day).padStart(2, "0"))
+            var pagePosition = label.mapToItem(page, 0, 0)
+            verify(pagePosition.x > previousX)
+            previousX = pagePosition.x
+        }
+    }
+
+    function test_streakRefreshesAfterQuizAndSyncChanges() {
+        var page = createHome(393, 852, stateFor(11, true))
+        compare(page.canonicalCurrentStreak, 11)
+        compare(findChild(page, "homeStreakCount").text, "11 day streak")
+
+        appStateManager.injectedStreakState = stateFor(8, false)
+        appStateManager.quizStateChanged()
+        tryCompare(page, "canonicalCurrentStreak", 8)
+        compare(findChild(page, "homeStreakCount").text, "8 day streak")
+
+        appStateManager.injectedStreakState = stateFor(10, true)
+        appStateManager.syncStatus = "Pull reconciliation complete."
+        tryCompare(page, "canonicalCurrentStreak", 10)
+        compare(findChild(page, "homeStreakCount").text, "10 day streak")
     }
 
     function test_dogCompositionAcrossRequiredStreaks_data() {
         return [
-            { tag: "one", streak: 1, secondRow: false },
-            { tag: "two", streak: 2, secondRow: false },
-            { tag: "seven", streak: 7, secondRow: false },
-            { tag: "eight", streak: 8, secondRow: true },
-            { tag: "long", streak: 30, secondRow: true }
+            { tag: "one", streak: 1 },
+            { tag: "two", streak: 2 },
+            { tag: "seven", streak: 7 },
+            { tag: "eight", streak: 8 },
+            { tag: "ten", streak: 10 },
+            { tag: "eleven", streak: 11 },
+            { tag: "fourteen", streak: 14 },
+            { tag: "fifteen", streak: 15 },
+            { tag: "thirty", streak: 30 }
         ]
     }
 
@@ -164,9 +193,21 @@ TestCase {
         compare(tail.width, dog.tailWidth)
         compare(face.width, dog.faceWidth)
         compare(middle.fillMode, Image.TileHorizontally)
-        compare(findChild(page, "streakDogRow1") !== null, data.secondRow)
-        if (data.secondRow)
-            verify(findChild(page, "streakDogRow1").width <= dog.width + 0.5)
+        compare(dog.rowCount, Math.ceil(data.streak / 7))
+
+        var representedDays = 0
+        for (var rowIndex = 0; rowIndex < dog.rowCount; ++rowIndex) {
+            var row = findChild(page, "streakDogRow" + rowIndex)
+            var expectedSpan = Math.min(7, data.streak - (rowIndex * 7))
+            compare(row.daySpan, expectedSpan)
+            verify(row.width <= dog.width + 0.5)
+            compare(findChild(page, "streakDogTail" + rowIndex).width,
+                    dog.tailWidth)
+            compare(findChild(page, "streakDogFace" + rowIndex).width,
+                    dog.faceWidth)
+            representedDays += row.daySpan
+        }
+        compare(representedDays, data.streak)
     }
 
     function test_phoneTabletLayoutAndAccessibility_data() {

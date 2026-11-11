@@ -8,11 +8,7 @@ Item {
     property int streakCount: 0
     property real availableWidth: width
 
-    readonly property int visibleDaySpan: Math.max(0, Math.min(7, streakCount))
-    readonly property int continuationDaySpan: streakCount > 7
-                                                     ? Math.max(1, streakCount % 7 || 7)
-                                                     : 0
-    readonly property int rowCount: streakCount <= 0 ? 0 : (streakCount > 7 ? 2 : 1)
+    readonly property int rowCount: streakCount <= 0 ? 0 : Math.ceil(streakCount / 7)
     readonly property real dogHeight: 53
     readonly property real tailWidth: 30
     readonly property real faceWidth: 36
@@ -28,9 +24,9 @@ Item {
             id: dogRow
 
             required property int index
-            readonly property int daySpan: index === 0
-                                                    ? root.visibleDaySpan
-                                                    : root.continuationDaySpan
+            readonly property int daySpan: Math.min(
+                                                7,
+                                                Math.max(0, root.streakCount - (index * 7)))
             readonly property real minimumWidth: root.tailWidth + root.faceWidth + 4
             readonly property real targetWidth: Math.min(
                                                     root.availableWidth,

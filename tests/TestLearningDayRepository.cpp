@@ -23,6 +23,8 @@ private slots:
 
     void completionIsAtomicAndIdempotent();
     void acknowledgementAdoptsCanonicalUuidByAccountAndDate();
+    void currentStreakCountsRequiredLengths_data();
+    void currentStreakCountsRequiredLengths();
     void streakDerivationHandlesCalendarAndDaylightSavingBoundaries();
     void missedDateResetsOnlyCurrentStreak();
     void accountIsolationAndReviewResetPreserveLearningDays();
@@ -104,6 +106,18 @@ void TestLearningDayRepository::streakDerivationHandlesCalendarAndDaylightSaving
     QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral("DELETE FROM sync_outbox_events;")));
     QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral("DELETE FROM learning_days;")));
     for (const QString& timestamp : {
+             QStringLiteral("2027-05-31T20:00:00+02:00"),
+             QStringLiteral("2027-06-01T20:00:00+02:00")}) {
+        clock = QDateTime::fromString(timestamp, Qt::ISODate);
+        QVERIFY2(repository.recordQuizCompletion(), qPrintable(DLDatabaseManager::instance().lastError()));
+    }
+    QCOMPARE(repository.currentStreak(), 2);
+    QCOMPARE(repository.recentCompletedDates(2),
+             QVariantList({QStringLiteral("2027-06-01"), QStringLiteral("2027-05-31")}));
+
+    QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral("DELETE FROM sync_outbox_events;")));
+    QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral("DELETE FROM learning_days;")));
+    for (const QString& timestamp : {
              QStringLiteral("2027-03-27T20:00:00+01:00"),
              QStringLiteral("2027-03-28T20:00:00+02:00"),
              QStringLiteral("2027-03-29T20:00:00+02:00")}) {
@@ -114,6 +128,32 @@ void TestLearningDayRepository::streakDerivationHandlesCalendarAndDaylightSaving
     const QVariantMap streakState = repository.streakState();
     QCOMPARE(streakState.value(QStringLiteral("completedToday")).toBool(), true);
     QCOMPARE(streakState.value(QStringLiteral("today")).toString(), QStringLiteral("2027-03-29"));
+}
+
+void TestLearningDayRepository::currentStreakCountsRequiredLengths_data()
+{
+    QTest::addColumn<int>("completedDayCount");
+
+    for (const int count : {0, 1, 2, 7, 8, 10, 11, 14, 15, 30}) {
+        QTest::addRow("%d-days", count) << count;
+    }
+}
+
+void TestLearningDayRepository::currentStreakCountsRequiredLengths()
+{
+    QFETCH(int, completedDayCount);
+
+    const QDate anchorDate(2026, 11, 10);
+    QDateTime clock(anchorDate.startOfDay(QTimeZone("Europe/Berlin")));
+    DLLearningDayRepository repository(DLDatabaseManager::instance(), [&clock] { return clock; });
+
+    for (int offset = completedDayCount - 1; offset >= 0; --offset) {
+        clock = QDateTime(anchorDate.addDays(-offset), QTime(20, 0), QTimeZone("Europe/Berlin"));
+        QVERIFY2(repository.recordQuizCompletion(), qPrintable(DLDatabaseManager::instance().lastError()));
+    }
+
+    clock = QDateTime(anchorDate, QTime(21, 0), QTimeZone("Europe/Berlin"));
+    QCOMPARE(repository.currentStreak(), completedDayCount);
 }
 
 void TestLearningDayRepository::acknowledgementAdoptsCanonicalUuidByAccountAndDate()
@@ -159,6 +199,10 @@ void TestLearningDayRepository::missedDateResetsOnlyCurrentStreak()
     clock = QDateTime::fromString(QStringLiteral("2026-05-03T12:00:00+02:00"), Qt::ISODate);
     QVERIFY(repository.recordQuizCompletion());
     QCOMPARE(repository.currentStreak(), 1);
+
+    clock = QDateTime::fromString(QStringLiteral("2026-05-04T12:00:00+02:00"), Qt::ISODate);
+    QCOMPARE(repository.currentStreak(), 1);
+    QCOMPARE(repository.streakState().value(QStringLiteral("completedToday")).toBool(), false);
 
     clock = QDateTime::fromString(QStringLiteral("2026-05-05T12:00:00+02:00"), Qt::ISODate);
     QCOMPARE(repository.currentStreak(), 0);
