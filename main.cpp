@@ -37,6 +37,17 @@ int main(int argc, char *argv[])
         appStateManager.data()
         );
 
+    // TODO: Remove after testing
+#ifdef DELEARNER_STREAK_PREVIEW_ENABLED
+    constexpr bool developerStreakPreviewEnabled = true;
+#else
+    constexpr bool developerStreakPreviewEnabled = false;
+#endif
+    engine.rootContext()->setContextProperty(
+        "developerStreakPreviewEnabled",
+        developerStreakPreviewEnabled
+        );
+
     felgo.setLicenseKey(PRODUCT_LICENSE_KEY);
 
     felgo.setMainQmlFileName(QStringLiteral("qml/Main.qml"));

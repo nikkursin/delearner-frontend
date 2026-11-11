@@ -24,7 +24,14 @@ DLAppPage {
     })
     property var recentDays: []
 
-    readonly property int currentStreak: Math.max(0, Number(streakState.currentStreak || 0))
+    readonly property int canonicalCurrentStreak: Math.max(0, Number(streakState.currentStreak || 0))
+    // TODO: Remove after testing
+    property bool streakPreviewEnabled: false
+    // TODO: Remove after testing
+    property int previewStreak: canonicalCurrentStreak
+    readonly property int currentStreak: streakPreviewEnabled
+                                         ? previewStreak
+                                         : canonicalCurrentStreak
     readonly property bool completedToday: streakState.completedToday === true
     readonly property real contentMaxWidth: 760
     readonly property string accountLabel: appStateManager.accountEmail
@@ -45,6 +52,8 @@ DLAppPage {
     function reloadStreak() {
         var state = appStateManager.learningStreakState(32) || ({})
         streakState = state
+        // TODO: Remove after testing
+        previewStreak = Math.max(0, Number(state.currentStreak || 0))
         recentDays = buildRecentDays(state)
     }
 
@@ -262,6 +271,21 @@ DLAppPage {
                 color: "#8a8a8a"
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
+            }
+
+            // TODO: Remove after testing
+            Loader {
+                id: streakPreviewLoader
+
+                objectName: "homeStreakPreviewLoader"
+                Layout.fillWidth: true
+                active: root.streakPreviewEnabled
+                visible: active
+                sourceComponent: DLStreakPreview {
+                    realStreakValue: root.canonicalCurrentStreak
+                    previewValue: root.previewStreak
+                    onPreviewValueRequested: value => root.previewStreak = value
+                }
             }
 
             Item {

@@ -189,7 +189,10 @@ if(DELEARNER_BUILD_APP)
 # also, for quickest deployment on Desktop disable the "Shadow Build" option in Projects/Builds - you can then select "Run Without Deployment" from the Build menu in Qt Creator if you only changed QML files; this speeds up application start, because your app is not copied & re-compiled but just re-interpreted
 
     target_compile_definitions(delearner
-        PRIVATE $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>)
+        PRIVATE
+            $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>
+            # // TODO: Remove after testing
+            $<$<CONFIG:Debug>:DELEARNER_STREAK_PREVIEW_ENABLED>)
 
     target_link_libraries(delearner PRIVATE Felgo)
     target_link_libraries(delearner PRIVATE Qt6::Core)

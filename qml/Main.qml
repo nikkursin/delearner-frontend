@@ -205,7 +205,8 @@ App {
               id: homePage
 
               DLHomePage {
-
+                  // TODO: Remove after testing
+                  streakPreviewEnabled: developerStreakPreviewEnabled
               }
        }
 

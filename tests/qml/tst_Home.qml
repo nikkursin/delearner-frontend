@@ -15,6 +15,9 @@ TestCase {
 
     property int profileCalls: 0
     property int manualSyncCalls: 0
+    property int learningDayMutationCalls: 0
+    property int quizCompletionCalls: 0
+    property int outboxMutationCalls: 0
 
     QtObject {
         id: appStateManager
@@ -44,6 +47,9 @@ TestCase {
             syncStatus = "Syncing…"
             return true
         }
+        function saveLearningDay() { tests.learningDayMutationCalls += 1 }
+        function recordQuizCompletion() { tests.quizCompletionCalls += 1 }
+        function appendOutboxEvent() { tests.outboxMutationCalls += 1 }
         function goWordsPage() {}
         function goGroupsPage() {}
         function goAddEditWordPage() {}
@@ -58,6 +64,9 @@ TestCase {
     function init() {
         profileCalls = 0
         manualSyncCalls = 0
+        learningDayMutationCalls = 0
+        quizCompletionCalls = 0
+        outboxMutationCalls = 0
         appStateManager.accountEmail = "nikyta.learner@example.com"
         appStateManager.authState = "authenticated_session"
         appStateManager.syncStatus = "Your changes are synchronized."
@@ -230,5 +239,71 @@ TestCase {
         verify(status.indexOf("safe on this device") >= 0)
         verify(status.indexOf("retry") >= 0)
         verify(status.indexOf("lost") < 0)
+    }
+
+    // TODO: Remove after testing
+    function test_developerPreviewChangesPresentationWithoutMutation_data() {
+        return [
+            { tag: "zero", streak: 0 },
+            { tag: "one", streak: 1 },
+            { tag: "seven", streak: 7 },
+            { tag: "eight", streak: 8 },
+            { tag: "ten", streak: 10 },
+            { tag: "eleven", streak: 11 },
+            { tag: "fourteen", streak: 14 },
+            { tag: "fifteen", streak: 15 },
+            { tag: "thirty", streak: 30 }
+        ]
+    }
+
+    function test_developerPreviewChangesPresentationWithoutMutation(data) {
+        var page = createHome(393, 852, stateFor(4, true))
+        page.streakPreviewEnabled = true
+
+        var loader = findChild(page, "homeStreakPreviewLoader")
+        tryCompare(loader, "status", Loader.Ready)
+        var slider = findChild(page, "streakPreviewSlider")
+        verify(slider !== null)
+
+        slider.value = data.streak
+        tryCompare(page, "previewStreak", data.streak)
+        compare(findChild(page, "homeStreakCount").text,
+                data.streak + " day streak")
+        compare(page.canonicalCurrentStreak, 4)
+        compare(appStateManager.injectedStreakState.currentStreak, 4)
+        compare(learningDayMutationCalls, 0)
+        compare(quizCompletionCalls, 0)
+        compare(outboxMutationCalls, 0)
+        compare(manualSyncCalls, 0)
+    }
+
+    // TODO: Remove after testing
+    function test_developerPreviewCanReturnToCanonicalPresentation() {
+        var page = createHome(393, 852, stateFor(8, true))
+        page.streakPreviewEnabled = true
+        var loader = findChild(page, "homeStreakPreviewLoader")
+        tryCompare(loader, "status", Loader.Ready)
+        var slider = findChild(page, "streakPreviewSlider")
+
+        slider.value = 15
+        tryCompare(page, "previewStreak", 15)
+        slider.value = 8
+        tryCompare(page, "previewStreak", 8)
+
+        compare(page.currentStreak, page.canonicalCurrentStreak)
+        verify(findChild(page, "streakPreviewLabel").text.indexOf("matches real streak") >= 0)
+        compare(appStateManager.injectedStreakState.currentStreak, 8)
+    }
+
+    // TODO: Remove after testing
+    function test_releaseModeHasNoPreviewControlOrAccessibleSlider() {
+        var page = createHome(393, 852, stateFor(7, true))
+        var loader = findChild(page, "homeStreakPreviewLoader")
+
+        compare(page.streakPreviewEnabled, false)
+        compare(loader.active, false)
+        compare(loader.item, null)
+        compare(findChild(page, "streakPreviewControl"), null)
+        compare(findChild(page, "streakPreviewSlider"), null)
     }
 }
