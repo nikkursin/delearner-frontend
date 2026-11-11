@@ -155,6 +155,52 @@ DLAppPage {
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
+
+            AbstractButton {
+                id: syncAction
+
+                objectName: "homeSyncAction"
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                focusPolicy: Qt.TabFocus
+                enabled: !appStateManager.syncBusy
+                Accessible.role: Accessible.Button
+                Accessible.name: "Synchronize now"
+                Accessible.description: appStateManager.syncError
+                                        && appStateManager.syncError.length > 0
+                                        ? appStateManager.syncError
+                                          + " Your learning data remains on this device."
+                                        : appStateManager.syncStatus
+                onClicked: appStateManager.requestManualSync()
+
+                background: Rectangle {
+                    radius: 16
+                    color: syncAction.down ? "#e3e3e3" : "#ffffff"
+                    border.color: syncAction.activeFocus ? "#ff5a19" : "#e4e4e4"
+                    border.width: 1
+                    opacity: syncAction.enabled ? 1 : 0.62
+                }
+
+                contentItem: Image {
+                    id: syncIcon
+
+                    objectName: "homeSyncIcon"
+                    source: Qt.resolvedUrl("../../assets/images/refresh_icon.png")
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize.width: 26
+                    sourceSize.height: 26
+                    opacity: syncAction.enabled ? 1 : 0.7
+
+                    RotationAnimator on rotation {
+                        objectName: "homeSyncRotation"
+                        from: 0
+                        to: 360
+                        duration: 900
+                        loops: Animation.Infinite
+                        running: appStateManager.syncBusy
+                    }
+                }
+            }
         }
     }
 

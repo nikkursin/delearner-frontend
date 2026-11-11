@@ -14,6 +14,7 @@ TestCase {
     visible: true
 
     property int profileCalls: 0
+    property int manualSyncCalls: 0
 
     QtObject {
         id: appStateManager
@@ -37,6 +38,12 @@ TestCase {
         }
 
         function goSettingsPage() { tests.profileCalls += 1 }
+        function requestManualSync() {
+            tests.manualSyncCalls += 1
+            syncBusy = true
+            syncStatus = "Syncing…"
+            return true
+        }
         function goWordsPage() {}
         function goGroupsPage() {}
         function goAddEditWordPage() {}
@@ -50,6 +57,7 @@ TestCase {
 
     function init() {
         profileCalls = 0
+        manualSyncCalls = 0
         appStateManager.accountEmail = "nikyta.learner@example.com"
         appStateManager.authState = "authenticated_session"
         appStateManager.syncStatus = "Your changes are synchronized."
@@ -164,6 +172,7 @@ TestCase {
         var page = createHome(data.width, data.height, stateFor(8, false))
         var card = findChild(page, "homeStreakCard")
         var profile = findChild(page, "homeProfileAffordance")
+        var sync = findChild(page, "homeSyncAction")
         var flickable = findChild(page, "pageFlickable")
 
         tryVerify(function() { return card.width > 0 })
@@ -173,11 +182,44 @@ TestCase {
         verify(flickable.contentWidth <= flickable.width + 0.5)
         compare(profile.Accessible.name,
                 "Open Profile for nikyta.learner@example.com")
+        compare(sync.Accessible.name, "Synchronize now")
+        verify(sync.width >= 44)
+        verify(sync.height >= 44)
+        verify(sync.x > profile.x)
+        verify(sync.x + sync.width <= card.x + card.width + 1)
         compare(findChild(page, "homeGreeting").Accessible.name,
                 "Hi, Nikyta learner")
 
         mouseClick(profile, profile.width / 2, profile.height / 2)
         compare(profileCalls, 1)
+    }
+
+    function test_manualSyncUsesExistingActionOnceAndDisablesWhileBusy() {
+        var page = createHome(393, 852, stateFor(1, false))
+        var sync = findChild(page, "homeSyncAction")
+        var icon = findChild(page, "homeSyncIcon")
+        var rotation = findChild(page, "homeSyncRotation")
+
+        verify(sync.enabled)
+        verify(String(icon.source).indexOf("assets/images/refresh_icon.png") >= 0)
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        compare(manualSyncCalls, 1)
+        tryCompare(sync, "enabled", false)
+        verify(rotation.running)
+
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        compare(manualSyncCalls, 1)
+    }
+
+    function test_syncFailureRemainsActionableAndProtectsLocalDataCopy() {
+        appStateManager.syncError = "Network unavailable"
+        var page = createHome(1024, 768, stateFor(1, false))
+        var sync = findChild(page, "homeSyncAction")
+
+        verify(sync.enabled)
+        verify(sync.Accessible.description.indexOf("Network unavailable") >= 0)
+        verify(sync.Accessible.description.indexOf("remains on this device") >= 0)
+        verify(findChild(page, "homeStorageStatus").text.indexOf("safe on this device") >= 0)
     }
 
     function test_offlineCopyDoesNotImplyLocalFailure() {
