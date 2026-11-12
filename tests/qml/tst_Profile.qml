@@ -30,6 +30,7 @@ TestCase {
         property bool authBusy: false
         property string lastError: ""
         property string accountEmail: "learner@example.com"
+        property string accountDisplayName: "Ada Learner"
         property string syncStatus: "Your changes are synchronized."
         property string syncError: ""
         property bool syncBusy: false
@@ -83,6 +84,7 @@ TestCase {
         appStateManager.authBusy = false
         appStateManager.lastError = ""
         appStateManager.accountEmail = "learner@example.com"
+        appStateManager.accountDisplayName = "Ada Learner"
         appStateManager.syncStatus = "Your changes are synchronized."
         appStateManager.syncError = ""
         appStateManager.syncBusy = false
@@ -104,7 +106,7 @@ TestCase {
         compare(findChild(page, "profileHeading").text, "Profile")
         compare(findChild(page, "navigation-home-label").text, "Home")
         verify(findChild(page, "navigation-settings-label") === null)
-        compare(findChild(page, "profileAccountLabel").text, "learner@example.com")
+        compare(findChild(page, "profileAccountLabel").text, "Ada Learner")
         compare(findChild(page, "profileAccountState").text, "Signed in")
         compare(findChild(page, "profileWordsStat").value, "24")
         compare(findChild(page, "profileGroupsStat").value, "5")

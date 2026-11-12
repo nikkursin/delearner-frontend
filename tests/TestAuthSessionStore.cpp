@@ -55,6 +55,7 @@ void TestAuthSessionStore::successfulSessionPersistsOfflineAccess()
     DLAuthSession session;
     session.userId = QStringLiteral("df5cb428-b235-4b56-9a21-137f1169015b");
     session.email = QStringLiteral("learner@example.com");
+    session.accountDisplayName = QStringLiteral("Ada Learner");
     session.sessionToken = QStringLiteral("token");
     session.tokenType = QStringLiteral("Bearer");
 
@@ -66,6 +67,7 @@ void TestAuthSessionStore::successfulSessionPersistsOfflineAccess()
     QCOMPARE(auth.hasSessionCredentials(), true);
     QCOMPARE(auth.userId(), session.userId);
     QCOMPARE(auth.email(), session.email);
+    QCOMPARE(auth.displayName(), session.accountDisplayName);
     QCOMPARE(auth.startupState(false), DLClientAuthService::StartupState::OfflineFreeCore);
     QCOMPARE(auth.canUseFreeCoreOffline(), true);
 }

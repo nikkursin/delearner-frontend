@@ -411,7 +411,9 @@ void TestAppStateAuthBootstrap::freshAuthenticatedInstallBootstrapsBeforeOpening
     QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
 
     if (registration)
-        manager.registerAccount(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
+        manager.registerAccount(QStringLiteral("Ada Learner"),
+                                QStringLiteral("learner@example.com"),
+                                QStringLiteral("correct horse battery staple"));
     else
         manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
 
@@ -419,10 +421,16 @@ void TestAppStateAuthBootstrap::freshAuthenticatedInstallBootstrapsBeforeOpening
     std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
     const QByteArray authRequest = readHttpRequest(authSocket.get());
     QVERIFY(authRequest.startsWith(registration ? "POST /api/v1/auth/register " : "POST /api/v1/auth/sign-in "));
+    if (registration) {
+        const QJsonObject body = httpJsonBody(authRequest);
+        QCOMPARE(body.value(QStringLiteral("displayName")).toString(), QStringLiteral("Ada Learner"));
+        QVERIFY(!body.contains(QStringLiteral("repeatPassword")));
+    }
     writeJsonResponse(authSocket.get(), registration ? 201 : 200, QJsonObject{
         { QStringLiteral("userId"), registeredSession().userId },
         { QStringLiteral("sessionToken"), QStringLiteral("fresh-token") },
-        { QStringLiteral("tokenType"), QStringLiteral("Bearer") }
+        { QStringLiteral("tokenType"), QStringLiteral("Bearer") },
+        { QStringLiteral("displayName"), registration ? QStringLiteral("Ada Learner") : QString() }
     });
 
     QTRY_VERIFY(server.hasPendingConnections());
@@ -461,6 +469,7 @@ void TestAppStateAuthBootstrap::freshAuthenticatedInstallBootstrapsBeforeOpening
 
     QTRY_COMPARE(manager.currentScreen(), DLAppStateManager::HomePage);
     QCOMPARE(manager.authState(), QStringLiteral("authenticated_session"));
+    QCOMPARE(manager.accountDisplayName(), registration ? QStringLiteral("Ada Learner") : QString());
     QVERIFY(!manager.authBusy());
     QVERIFY(QFile::exists(databasePath));
     QCOMPARE(DLDatabaseManager::instance().remoteCursor(), qint64(7));
@@ -1320,7 +1329,7 @@ void TestAppStateAuthBootstrap::readableSignInFailure_data()
     QTest::addColumn<int>("status");
     QTest::addColumn<QString>("message");
     QTest::newRow("duplicate-email") << 409 << "An account with this email already exists. Please sign in.";
-    QTest::newRow("validation") << 400 << "Check your email and password and try again.";
+    QTest::newRow("validation") << 400 << "Check your account details and try again.";
     QTest::newRow("database") << 500 << "Could not sign in. Check your connection and try again.";
     QTest::newRow("credentials") << 401 << "Email or password is incorrect. Please try again.";
     QTest::newRow("server") << 503 << "Could not sign in. Check your connection and try again.";
@@ -1338,7 +1347,9 @@ void TestAppStateAuthBootstrap::readableSignInFailure()
     manager.init(dir.filePath(QStringLiteral("delearner.sqlite")));
     QVERIFY(manager.finishOnboarding());
     if (status == 409 || status == 400 || status == 500)
-        manager.registerAccount(QStringLiteral("learner@example.com"), QStringLiteral("password"));
+        manager.registerAccount(QStringLiteral("Ada Learner"),
+                                QStringLiteral("learner@example.com"),
+                                QStringLiteral("Password"));
     else
         manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("password"));
     QVERIFY(manager.authBusy());

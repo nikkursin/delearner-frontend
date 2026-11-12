@@ -8,6 +8,7 @@ struct DLAuthSession
 {
     QString userId;
     QString email;
+    QString accountDisplayName;
     QString sessionToken;
     QString tokenType = QStringLiteral("Bearer");
     QString deviceId;

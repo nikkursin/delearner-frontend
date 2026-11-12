@@ -28,6 +28,8 @@ class DLAppStateManager : public QObject
     Q_PROPERTY(QString syncError READ syncError NOTIFY syncStatusChanged)
     Q_PROPERTY(bool syncBusy READ syncBusy NOTIFY syncStatusChanged)
     Q_PROPERTY(QString accountEmail READ accountEmail NOTIFY authStateChanged)
+    Q_PROPERTY(QString accountDisplayName READ accountDisplayName NOTIFY authStateChanged)
+    Q_PROPERTY(QString authErrorCode READ authErrorCode NOTIFY lastErrorChanged)
 public:
     enum DLScreen
     {
@@ -66,6 +68,8 @@ public:
     QString syncError() const;
     bool syncBusy() const;
     QString accountEmail() const;
+    QString accountDisplayName() const;
+    QString authErrorCode() const;
 
     Q_INVOKABLE bool finishOnboarding();
     Q_INVOKABLE void goStartupLoadingPage();
@@ -84,7 +88,13 @@ public:
     Q_INVOKABLE void goQuizResults();
     Q_INVOKABLE void goSettingsPage();
     Q_INVOKABLE void signIn(const QString& email, const QString& password);
-    Q_INVOKABLE void registerAccount(const QString& email, const QString& password);
+    Q_INVOKABLE QVariantMap registrationValidationErrors(const QString& displayName,
+                                                         const QString& email,
+                                                         const QString& password,
+                                                         const QString& repeatPassword) const;
+    Q_INVOKABLE void registerAccount(const QString& displayName,
+                                     const QString& email,
+                                     const QString& password);
     Q_INVOKABLE void beginReauthentication();
     Q_INVOKABLE bool signOut();
     Q_INVOKABLE bool requestManualSync();

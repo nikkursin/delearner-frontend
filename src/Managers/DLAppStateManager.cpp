@@ -7,6 +7,7 @@
 #include <QSettings>
 
 #include "Auth/DLClientAuthService.h"
+#include "Auth/DLRegistrationValidator.h"
 #include "DLDatabaseManager.h"
 #include "DLDatabaseExportService.h"
 #include "DLGroupService.h"
@@ -308,6 +309,16 @@ QString DLAppStateManager::accountEmail() const
     return m_authService ? m_authService->email() : QString();
 }
 
+QString DLAppStateManager::accountDisplayName() const
+{
+    return m_authService ? m_authService->displayName() : QString();
+}
+
+QString DLAppStateManager::authErrorCode() const
+{
+    return m_authService ? m_authService->lastBackendErrorCode() : QString();
+}
+
 void DLAppStateManager::goStartupLoadingPage() { navigateTo(StartupLoadingPage); }
 void DLAppStateManager::goHomePage() { navigateTo(HomePage); }
 void DLAppStateManager::goWordsPage() { navigateTo(WordsPage); }
@@ -395,17 +406,42 @@ void DLAppStateManager::signIn(const QString& email, const QString& password)
     m_authService->signIn(email, password);
 }
 
-void DLAppStateManager::registerAccount(const QString& email, const QString& password)
+QVariantMap DLAppStateManager::registrationValidationErrors(const QString& displayName,
+                                                            const QString& email,
+                                                            const QString& password,
+                                                            const QString& repeatPassword) const
+{
+    return DLRegistrationValidator::validate(displayName, email, password, repeatPassword);
+}
+
+void DLAppStateManager::registerAccount(const QString& displayName,
+                                        const QString& email,
+                                        const QString& password)
 {
     if (!m_authService || m_authBusy) {
         qCWarning(dlAuth) << "auth_start_skipped" << "operation=register reason=unavailable_or_busy";
         return;
     }
 
+    const QVariantMap validationErrors = DLRegistrationValidator::validate(
+        displayName, email, password, password);
+    if (!validationErrors.isEmpty()) {
+        const QStringList fieldOrder{QStringLiteral("displayName"), QStringLiteral("email"),
+                                     QStringLiteral("password")};
+        for (const QString& field : fieldOrder) {
+            if (validationErrors.contains(field)) {
+                setLastError(validationErrors.value(field).toString());
+                break;
+            }
+        }
+        qCWarning(dlAuth) << "auth_start_skipped" << "operation=register reason=client_validation";
+        return;
+    }
+
     setLastError(QString());
     setAuthBusy(true);
     qCInfo(dlAuth) << "auth_ui_action_started" << "operation=register";
-    m_authService->registerAccount(email, password);
+    m_authService->registerAccount(displayName.trimmed(), email, password);
 }
 
 void DLAppStateManager::beginReauthentication()

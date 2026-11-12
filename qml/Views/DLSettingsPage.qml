@@ -24,10 +24,13 @@ DLAppPage {
 
     readonly property real profileMaxWidth: 760
     readonly property bool reauthenticationRequired: appStateManager.authState === "reauthentication_required"
-    readonly property string accountLabel: appStateManager.accountEmail
-                                                   && appStateManager.accountEmail.trim().length > 0
-                                               ? appStateManager.accountEmail.trim()
-                                               : "Signed-in account"
+    readonly property string accountLabel: appStateManager.accountDisplayName
+                                                   && appStateManager.accountDisplayName.trim().length > 0
+                                               ? appStateManager.accountDisplayName.trim()
+                                               : (appStateManager.accountEmail
+                                                  && appStateManager.accountEmail.trim().length > 0
+                                                  ? appStateManager.accountEmail.trim()
+                                                  : "Signed-in account")
     readonly property color green: "#25875a"
     readonly property color greenSoft: "#e9f6ef"
     readonly property color amber: "#a86612"

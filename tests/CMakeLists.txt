@@ -13,6 +13,7 @@ set(DELEARNER_TESTS
     TestBootstrapStateRestorer
     TestTransactionalOutbox
     TestAuthSessionStore
+    TestRegistrationValidator
     TestDeviceIdentityAndSyncContext
 )
 
@@ -99,6 +100,12 @@ if(TARGET TestSyncEventSerializer)
 endif()
 if(TARGET TestAuthSessionStore)
     target_compile_definitions(TestAuthSessionStore
+        PRIVATE
+            DELEARNER_ROOT_DIR="${DELEARNER_ROOT_DIR}"
+    )
+endif()
+if(TARGET TestRegistrationValidator)
+    target_compile_definitions(TestRegistrationValidator
         PRIVATE
             DELEARNER_ROOT_DIR="${DELEARNER_ROOT_DIR}"
     )

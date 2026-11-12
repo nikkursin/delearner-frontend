@@ -40,6 +40,7 @@ public:
     QString sessionToken() const;
     QString userId() const;
     QString email() const;
+    QString displayName() const;
     QString deviceId() const;
     int lastHttpStatus() const;
     int lastNetworkError() const;
@@ -57,7 +58,7 @@ public:
 
 public slots:
     void signIn(const QString& email, const QString& password);
-    void registerAccount(const QString& email, const QString& password);
+    void registerAccount(const QString& displayName, const QString& email, const QString& password);
     void signOut();
     void recordOnlineSessionRejected();
 
@@ -68,7 +69,10 @@ signals:
     void signOutFailed(const QString& message);
 
 private:
-    void submitEmailPassword(const QString& path, const QString& email, const QString& password);
+    void submitEmailPassword(const QString& path,
+                             const QString& email,
+                             const QString& password,
+                             const QString& displayName = QString());
     void handleAuthReply(QNetworkReply* reply, const QString& email, const QString& operation);
     void registerAuthenticatedDevice(const DLAuthSession& session);
     void handleDeviceRegistrationReply(QNetworkReply* reply, DLAuthSession session);

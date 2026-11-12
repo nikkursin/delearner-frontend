@@ -23,6 +23,7 @@ TestCase {
         id: appStateManager
 
         property string accountEmail: "nikyta.learner@example.com"
+        property string accountDisplayName: "Nikyta Learner"
         property string authState: "authenticated_session"
         property string syncStatus: "Your changes are synchronized."
         property string syncError: ""
@@ -68,6 +69,7 @@ TestCase {
         quizCompletionCalls = 0
         outboxMutationCalls = 0
         appStateManager.accountEmail = "nikyta.learner@example.com"
+        appStateManager.accountDisplayName = "Nikyta Learner"
         appStateManager.authState = "authenticated_session"
         appStateManager.syncStatus = "Your changes are synchronized."
         appStateManager.syncError = ""
@@ -231,14 +233,14 @@ TestCase {
         verify(card.height > 0)
         verify(flickable.contentWidth <= flickable.width + 0.5)
         compare(profile.Accessible.name,
-                "Open Profile for nikyta.learner@example.com")
+                "Open Profile for Nikyta Learner")
         compare(sync.Accessible.name, "Synchronize now")
         verify(sync.width >= 44)
         verify(sync.height >= 44)
         verify(sync.x > profile.x)
         verify(sync.x + sync.width <= card.x + card.width + 1)
         compare(findChild(page, "homeGreeting").Accessible.name,
-                "Hi, Nikyta learner")
+                "Hi, Nikyta Learner")
 
         mouseClick(profile, profile.width / 2, profile.height / 2)
         compare(profileCalls, 1)

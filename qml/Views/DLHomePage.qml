@@ -34,10 +34,13 @@ DLAppPage {
                                          : canonicalCurrentStreak
     readonly property bool completedToday: streakState.completedToday === true
     readonly property real contentMaxWidth: 760
-    readonly property string accountLabel: appStateManager.accountEmail
-                                                   && appStateManager.accountEmail.trim().length > 0
-                                               ? appStateManager.accountEmail.trim()
-                                               : "Signed-in account"
+    readonly property string accountLabel: appStateManager.accountDisplayName
+                                                   && appStateManager.accountDisplayName.trim().length > 0
+                                               ? appStateManager.accountDisplayName.trim()
+                                               : (appStateManager.accountEmail
+                                                  && appStateManager.accountEmail.trim().length > 0
+                                                  ? appStateManager.accountEmail.trim()
+                                                  : "Signed-in account")
 
     Component.onCompleted: reloadStreak()
 

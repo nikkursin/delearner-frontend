@@ -93,6 +93,12 @@ QString DLClientAuthService::email() const
     return session.has_value() ? session->email : QString();
 }
 
+QString DLClientAuthService::displayName() const
+{
+    const std::optional<DLAuthSession> session = currentSession();
+    return session.has_value() ? session->accountDisplayName : QString();
+}
+
 QString DLClientAuthService::deviceId() const
 {
     const std::optional<DLAuthSession> session = currentSession();
@@ -183,9 +189,11 @@ void DLClientAuthService::signIn(const QString& email, const QString& password)
     submitEmailPassword(QStringLiteral("/api/v1/auth/sign-in"), email, password);
 }
 
-void DLClientAuthService::registerAccount(const QString& email, const QString& password)
+void DLClientAuthService::registerAccount(const QString& displayName,
+                                          const QString& email,
+                                          const QString& password)
 {
-    submitEmailPassword(QStringLiteral("/api/v1/auth/register"), email, password);
+    submitEmailPassword(QStringLiteral("/api/v1/auth/register"), email, password, displayName);
 }
 
 void DLClientAuthService::signOut()
@@ -226,7 +234,10 @@ void DLClientAuthService::recordOnlineSessionRejected()
     setLastError(QString());
 }
 
-void DLClientAuthService::submitEmailPassword(const QString& path, const QString& email, const QString& password)
+void DLClientAuthService::submitEmailPassword(const QString& path,
+                                              const QString& email,
+                                              const QString& password,
+                                              const QString& displayName)
 {
     const QString operation = path.endsWith(QStringLiteral("register"))
         ? QStringLiteral("register") : QStringLiteral("sign_in");
@@ -246,6 +257,9 @@ void DLClientAuthService::submitEmailPassword(const QString& path, const QString
     QJsonObject body;
     body.insert(QStringLiteral("email"), trimmedEmail);
     body.insert(QStringLiteral("password"), password);
+    if (operation == QStringLiteral("register")) {
+        body.insert(QStringLiteral("displayName"), displayName.trimmed());
+    }
 
     QNetworkRequest request(resolvedUrl(m_apiBaseUrl, path));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
@@ -285,8 +299,14 @@ void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& e
 
     if (reply->error() != QNetworkReply::NoError) {
         setLastError(m_lastHttpStatus == 401 ? tr("Email or password is incorrect. Please try again.")
+                     : m_lastBackendErrorCode == QStringLiteral("invalid_display_name")
+                         ? tr("Enter a name between 2 and 80 characters.")
+                     : m_lastBackendErrorCode == QStringLiteral("invalid_email")
+                         ? tr("Enter a valid email address.")
+                     : m_lastBackendErrorCode == QStringLiteral("weak_password")
+                         ? tr("Use 8 to 128 characters; shorter passwords need two character types.")
                      : m_lastHttpStatus == 409 ? tr("An account with this email already exists. Please sign in.")
-                     : m_lastHttpStatus == 400 ? tr("Check your email and password and try again.")
+                     : m_lastHttpStatus == 400 ? tr("Check your account details and try again.")
                      : tr("Could not sign in. Check your connection and try again."));
         qCWarning(dlAuth).noquote() << "auth_terminal_failure"
                                     << "operation=" + operation
@@ -317,6 +337,7 @@ void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& e
     DLAuthSession session;
     session.userId = object.value(QStringLiteral("userId")).toString();
     session.email = email;
+    session.accountDisplayName = object.value(QStringLiteral("displayName")).toString().trimmed();
     session.sessionToken = object.value(QStringLiteral("sessionToken")).toString();
     session.tokenType = object.value(QStringLiteral("tokenType")).toString(QStringLiteral("Bearer"));
     session.lastAuthenticatedAtUtc = QDateTime::currentDateTimeUtc();

@@ -148,6 +148,10 @@ App {
            id: authPage
 
            DLAuthPage {
+               safeAreaTop: Math.max(0, Number(NativeUtils.safeAreaInsets.top) || 0)
+               safeAreaBottom: Math.max(0, Number(NativeUtils.safeAreaInsets.bottom) || 0)
+               safeAreaLeft: Math.max(0, Number(NativeUtils.safeAreaInsets.left) || 0)
+               safeAreaRight: Math.max(0, Number(NativeUtils.safeAreaInsets.right) || 0)
            }
        }
 

@@ -64,6 +64,8 @@ set(DELEARNER_CORE_SOURCES
     src/Auth/DLAuthSessionStore.h
     src/Auth/DLClientAuthService.cpp
     src/Auth/DLClientAuthService.h
+    src/Auth/DLRegistrationValidator.cpp
+    src/Auth/DLRegistrationValidator.h
     src/Logging/DLLogging.cpp
     src/Logging/DLLogging.h
     src/Managers/DLDatabaseManager.cpp

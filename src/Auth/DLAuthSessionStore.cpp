@@ -60,6 +60,7 @@ std::optional<DLAuthSession> DLAuthSessionStore::load() const
     DLAuthSession session;
     session.userId = object.value(QStringLiteral("userId")).toString();
     session.email = object.value(QStringLiteral("email")).toString();
+    session.accountDisplayName = object.value(QStringLiteral("accountDisplayName")).toString();
     session.sessionToken = object.value(QStringLiteral("sessionToken")).toString();
     session.tokenType = object.value(QStringLiteral("tokenType")).toString(QStringLiteral("Bearer"));
     session.deviceId = object.value(QStringLiteral("deviceId")).toString();
@@ -141,6 +142,7 @@ bool DLAuthSessionStore::writeSession(const DLAuthSession& session)
     QJsonObject object;
     object.insert(QStringLiteral("userId"), session.userId);
     object.insert(QStringLiteral("email"), session.email);
+    object.insert(QStringLiteral("accountDisplayName"), session.accountDisplayName);
     object.insert(QStringLiteral("sessionToken"), session.sessionToken);
     object.insert(QStringLiteral("tokenType"), session.tokenType);
     object.insert(QStringLiteral("deviceId"), session.deviceId);
