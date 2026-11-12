@@ -131,28 +131,40 @@ TestCase {
         verify(findChild(atRiskPage, "homeStreakSupport").text.indexOf("keep your streak") >= 0)
     }
 
-    function test_recentDatesComeFromInjectedState() {
-        var page = createHome(393, 852, {
-            currentStreak: 2,
-            completedDates: ["2026-11-11", "2026-11-09"],
-            completedToday: true,
-            today: "2026-11-11"
-        })
+    function test_streakOrdinalsAreAscendingAndEndAtDisplayedCount_data() {
+        return [
+            { tag: "three", streak: 3, first: 1 },
+            { tag: "eight", streak: 8, first: 2 },
+            { tag: "twenty-six", streak: 26, first: 20 }
+        ]
+    }
 
-        compare(findChild(page, "homeDateLabel_2026-11-05").text, "5")
-        compare(findChild(page, "homeDateLabel_2026-11-11").text, "11")
-        compare(findChild(page, "homeDateState_2026-11-11").color, "#1d1d1d")
-        compare(findChild(page, "homeDateState_2026-11-09").color, "#1d1d1d")
-        compare(findChild(page, "homeDateState_2026-11-10").color, "#f2f2f2")
+    function test_streakOrdinalsAreAscendingAndEndAtDisplayedCount(data) {
+        var page = createHome(393, 852, stateFor(data.streak, true))
+        var ordinalRow = findChild(page, "homeStreakOrdinals")
+
+        verify(ordinalRow.visible)
+        compare(page.streakOrdinals.length, Math.min(7, data.streak))
+        compare(page.streakOrdinals[0], data.first)
+        compare(page.streakOrdinals[page.streakOrdinals.length - 1], data.streak)
 
         var previousX = -1
-        for (var day = 5; day <= 11; ++day) {
-            var label = findChild(page, "homeDateLabel_2026-11-"
-                                  + String(day).padStart(2, "0"))
+        for (var ordinal = data.first; ordinal <= data.streak; ++ordinal) {
+            var label = findChild(page, "homeStreakOrdinal" + ordinal)
+            compare(label.text, String(ordinal))
             var pagePosition = label.mapToItem(page, 0, 0)
             verify(pagePosition.x > previousX)
             previousX = pagePosition.x
         }
+    }
+
+    function test_zeroStreakHidesOrdinalsAndRetainsGuidance() {
+        var page = createHome(393, 852, stateFor(0, false))
+
+        verify(!findChild(page, "homeStreakOrdinals").visible)
+        compare(page.streakOrdinals.length, 0)
+        compare(findChild(page, "homeStreakAction").text,
+                "Your first completed learning day will appear here.")
     }
 
     function test_streakRefreshesAfterQuizAndSyncChanges() {
@@ -173,15 +185,15 @@ TestCase {
 
     function test_dogCompositionAcrossRequiredStreaks_data() {
         return [
-            { tag: "one", streak: 1 },
-            { tag: "two", streak: 2 },
-            { tag: "seven", streak: 7 },
-            { tag: "eight", streak: 8 },
-            { tag: "ten", streak: 10 },
-            { tag: "eleven", streak: 11 },
-            { tag: "fourteen", streak: 14 },
-            { tag: "fifteen", streak: 15 },
-            { tag: "thirty", streak: 30 }
+            { tag: "one", streak: 1, rows: 1, tailCount: 1 },
+            { tag: "seven", streak: 7, rows: 1, tailCount: 1 },
+            { tag: "eight", streak: 8, rows: 2, tailCount: 1 },
+            { tag: "fourteen", streak: 14, rows: 2, tailCount: 1 },
+            { tag: "fifteen", streak: 15, rows: 3, tailCount: 1 },
+            { tag: "twenty-one", streak: 21, rows: 3, tailCount: 1 },
+            { tag: "twenty-two", streak: 22, rows: 3, tailCount: 0 },
+            { tag: "twenty-six", streak: 26, rows: 3, tailCount: 0 },
+            { tag: "thirty", streak: 30, rows: 3, tailCount: 0 }
         ]
     }
 
@@ -189,31 +201,67 @@ TestCase {
         var page = createHome(393, 852, stateFor(data.streak, true))
         var dog = findChild(page, "streakDog")
         var firstRow = findChild(page, "streakDogRow0")
-        var tail = findChild(page, "streakDogTail0")
-        var face = findChild(page, "streakDogFace0")
         var middle = findChild(page, "streakDogMiddle0")
 
         compare(findChild(page, "homeStreakCount").text, data.streak + " day streak")
         verify(dog !== null)
         verify(firstRow.width <= dog.width + 0.5)
-        compare(tail.width, dog.tailWidth)
-        compare(face.width, dog.faceWidth)
         compare(middle.fillMode, Image.TileHorizontally)
-        compare(dog.rowCount, Math.ceil(data.streak / 7))
+        compare(dog.visibleCapacity, 21)
+        compare(dog.hasOverflow, data.streak > dog.visibleCapacity)
+        compare(dog.rowCount, data.rows)
+        compare(dog.tailCount, data.tailCount)
+        compare(dog.faceCount, 1)
 
         var representedDays = 0
         for (var rowIndex = 0; rowIndex < dog.rowCount; ++rowIndex) {
             var row = findChild(page, "streakDogRow" + rowIndex)
-            var expectedSpan = Math.min(7, data.streak - (rowIndex * 7))
+            var expectedSpan = Math.min(7,
+                                        Math.min(data.streak, dog.visibleCapacity)
+                                        - (rowIndex * 7))
             compare(row.daySpan, expectedSpan)
             verify(row.width <= dog.width + 0.5)
-            compare(findChild(page, "streakDogTail" + rowIndex).width,
-                    dog.tailWidth)
-            compare(findChild(page, "streakDogFace" + rowIndex).width,
-                    dog.faceWidth)
+            compare(row.hasTail, data.tailCount === 1 && rowIndex === 0)
+            compare(row.hasFace, rowIndex === dog.rowCount - 1)
+            compare(findChild(page, "streakDogTail" + rowIndex).visible,
+                    row.hasTail)
+            compare(findChild(page, "streakDogFace" + rowIndex).visible,
+                    row.hasFace)
+            if (rowIndex > 0 && rowIndex < dog.rowCount - 1) {
+                verify(!row.hasTail)
+                verify(!row.hasFace)
+            }
             representedDays += row.daySpan
         }
-        compare(representedDays, data.streak)
+        compare(representedDays, Math.min(data.streak, dog.visibleCapacity))
+    }
+
+    function test_dogAssetsStayInsideCardAtSupportedWidths_data() {
+        return [
+            { tag: "narrow-phone", width: 360 },
+            { tag: "phone", width: 393 },
+            { tag: "tablet", width: 768 }
+        ]
+    }
+
+    function test_dogAssetsStayInsideCardAtSupportedWidths(data) {
+        var page = createHome(data.width, 1024, stateFor(26, true))
+        var card = findChild(page, "homeStreakCard")
+        var dog = findChild(page, "streakDog")
+        var face = findChild(page, "streakDogFace2")
+        var faceBounds = face.mapToItem(card, 0, 0)
+
+        compare(dog.rowCount, 3)
+        verify(dog.width > dog.tailWidth + dog.faceWidth)
+        verify(dog.width <= card.width)
+        verify(face.width === dog.faceWidth)
+        verify(face.height === dog.dogHeight)
+        verify(faceBounds.x >= 0)
+        verify(faceBounds.x + face.width <= card.width + 0.5)
+        verify(faceBounds.y >= 0)
+        verify(faceBounds.y + face.height <= card.height + 0.5)
+        for (var rowIndex = 0; rowIndex < dog.rowCount; ++rowIndex)
+            verify(findChild(page, "streakDogRow" + rowIndex).width <= dog.width + 0.5)
     }
 
     function test_phoneTabletLayoutAndAccessibility_data() {
@@ -388,6 +436,11 @@ TestCase {
         tryCompare(page, "previewStreak", data.streak)
         compare(findChild(page, "homeStreakCount").text,
                 data.streak + " day streak")
+        compare(findChild(page, "streakDog").rowCount,
+                Math.min(3, Math.ceil(data.streak / 7)))
+        compare(page.streakOrdinals.length, Math.min(7, data.streak))
+        if (data.streak > 0)
+            compare(page.streakOrdinals[page.streakOrdinals.length - 1], data.streak)
         compare(page.canonicalCurrentStreak, 4)
         compare(appStateManager.injectedStreakState.currentStreak, 4)
         compare(learningDayMutationCalls, 0)

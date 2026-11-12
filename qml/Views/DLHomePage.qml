@@ -22,7 +22,6 @@ DLAppPage {
         completedToday: false,
         today: ""
     })
-    property var recentDays: []
     property bool homeManualSyncActive: false
 
     readonly property int canonicalCurrentStreak: Math.max(0, Number(streakState.currentStreak || 0))
@@ -33,6 +32,7 @@ DLAppPage {
     readonly property int currentStreak: streakPreviewEnabled
                                          ? previewStreak
                                          : canonicalCurrentStreak
+    readonly property var streakOrdinals: buildStreakOrdinals(currentStreak)
     readonly property bool completedToday: streakState.completedToday === true
     readonly property real contentMaxWidth: 760
     readonly property string accountLabel: appStateManager.accountDisplayName
@@ -63,36 +63,13 @@ DLAppPage {
         streakState = state
         // TODO: Remove after testing
         previewStreak = Math.max(0, Number(state.currentStreak || 0))
-        recentDays = buildRecentDays(state)
     }
 
-    function buildRecentDays(state) {
-        var today = String(state.today || "")
-        var parts = today.split("-")
-        if (parts.length !== 3)
-            return []
-
-        var anchor = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])))
-        if (isNaN(anchor.getTime()))
-            return []
-
-        var completed = ({})
-        var dates = state.completedDates || []
-        for (var index = 0; index < dates.length; ++index)
-            completed[String(dates[index])] = true
-
+    function buildStreakOrdinals(streak) {
+        var count = Math.max(0, Math.floor(Number(streak) || 0))
         var result = []
-        for (var offset = 6; offset >= 0; --offset) {
-            var date = new Date(anchor.getTime())
-            date.setUTCDate(anchor.getUTCDate() - offset)
-            var iso = date.toISOString().slice(0, 10)
-            result.push({
-                iso: iso,
-                day: date.getUTCDate(),
-                completed: completed[iso] === true,
-                today: offset === 0
-            })
-        }
+        for (var ordinal = Math.max(1, count - 6); ordinal <= count; ++ordinal)
+            result.push(ordinal)
         return result
     }
 
@@ -347,48 +324,48 @@ DLAppPage {
             }
 
             RowLayout {
-                objectName: "homeRecentDates"
+                objectName: "homeStreakOrdinals"
                 Layout.fillWidth: true
                 Layout.topMargin: 4
                 spacing: 4
+                visible: root.currentStreak > 0
 
                 Repeater {
-                    model: root.recentDays
+                    model: root.streakOrdinals
 
                     delegate: ColumnLayout {
-                        id: dateCell
+                        id: ordinalCell
 
-                        required property var modelData
+                        required property int modelData
                         Layout.fillWidth: true
                         spacing: 5
 
                         Text {
-                            objectName: "homeDateLabel_" + dateCell.modelData.iso
+                            objectName: "homeStreakOrdinal" + ordinalCell.modelData
                             Layout.fillWidth: true
-                            text: String(dateCell.modelData.day)
-                            color: dateCell.modelData.today ? "#ff5a19" : "#666666"
+                            text: String(ordinalCell.modelData)
+                            color: ordinalCell.modelData === root.currentStreak
+                                   ? "#ff5a19"
+                                   : "#666666"
                             font.pixelSize: 11
-                            font.weight: dateCell.modelData.today ? Font.Bold : Font.Normal
+                            font.weight: ordinalCell.modelData === root.currentStreak
+                                         ? Font.Bold
+                                         : Font.Normal
                             horizontalAlignment: Text.AlignHCenter
                         }
 
                         Rectangle {
-                            objectName: "homeDateState_" + dateCell.modelData.iso
+                            objectName: "homeStreakOrdinalState" + ordinalCell.modelData
                             Layout.alignment: Qt.AlignHCenter
                             Layout.preferredWidth: 27
                             Layout.preferredHeight: 27
                             radius: width / 2
-                            color: dateCell.modelData.completed ? "#1d1d1d" : "#f2f2f2"
-                            border.width: dateCell.modelData.today && !dateCell.modelData.completed ? 2 : 0
-                            border.color: "#ff5a19"
-                            Accessible.name: dateCell.modelData.iso
-                                             + (dateCell.modelData.completed
-                                                ? ", learning day complete"
-                                                : (dateCell.modelData.today ? ", today, not yet complete" : ", not complete"))
+                            color: "#1d1d1d"
+                            Accessible.name: "Streak day " + ordinalCell.modelData + " complete"
 
                             Text {
                                 anchors.centerIn: parent
-                                text: dateCell.modelData.completed ? "✓" : ""
+                                text: "✓"
                                 color: "#ffffff"
                                 font.pixelSize: 15
                                 font.weight: Font.Bold

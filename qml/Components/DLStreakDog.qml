@@ -8,11 +8,19 @@ Item {
     property int streakCount: 0
     property real availableWidth: width
 
-    readonly property int rowCount: streakCount <= 0 ? 0 : Math.ceil(streakCount / 7)
+    readonly property int visibleCapacity: 21
+    readonly property int visibleStreakCount: Math.min(Math.max(0, streakCount), visibleCapacity)
+    readonly property bool hasOverflow: streakCount > visibleCapacity
+    readonly property int rowCount: visibleStreakCount <= 0
+                                    ? 0
+                                    : Math.ceil(visibleStreakCount / 7)
+    readonly property int tailCount: rowCount > 0 && !hasOverflow ? 1 : 0
+    readonly property int faceCount: rowCount > 0 ? 1 : 0
     readonly property real dogHeight: 53
     readonly property real tailWidth: 30
     readonly property real faceWidth: 36
     readonly property real rowSpacing: 6
+    readonly property real minimumMiddleWidth: 4
 
     objectName: "streakDog"
     implicitHeight: rowCount > 0 ? rowCount * dogHeight + (rowCount - 1) * rowSpacing : 0
@@ -26,8 +34,12 @@ Item {
             required property int index
             readonly property int daySpan: Math.min(
                                                 7,
-                                                Math.max(0, root.streakCount - (index * 7)))
-            readonly property real minimumWidth: root.tailWidth + root.faceWidth + 4
+                                                Math.max(0, root.visibleStreakCount - (index * 7)))
+            readonly property bool hasTail: index === 0 && root.tailCount === 1
+            readonly property bool hasFace: index === root.rowCount - 1
+            readonly property real capWidth: (hasTail ? root.tailWidth : 0)
+                                                     + (hasFace ? root.faceWidth : 0)
+            readonly property real minimumWidth: capWidth + root.minimumMiddleWidth
             readonly property real targetWidth: Math.min(
                                                     root.availableWidth,
                                                     minimumWidth
@@ -50,7 +62,8 @@ Item {
 
                 Image {
                     objectName: "streakDogTail" + dogRow.index
-                    width: root.tailWidth
+                    visible: dogRow.hasTail
+                    width: visible ? root.tailWidth : 0
                     height: root.dogHeight
                     source: Qt.resolvedUrl("../../assets/images/streak_dog_tail.png")
                     fillMode: Image.PreserveAspectFit
@@ -60,7 +73,8 @@ Item {
 
                 Image {
                     objectName: "streakDogMiddle" + dogRow.index
-                    width: Math.max(4, dogRow.width - root.tailWidth - root.faceWidth)
+                    width: Math.max(root.minimumMiddleWidth,
+                                    dogRow.width - dogRow.capWidth)
                     height: root.dogHeight
                     source: Qt.resolvedUrl("../../assets/images/streak_dog_middle_component.png")
                     fillMode: Image.TileHorizontally
@@ -69,7 +83,8 @@ Item {
 
                 Image {
                     objectName: "streakDogFace" + dogRow.index
-                    width: root.faceWidth
+                    visible: dogRow.hasFace
+                    width: visible ? root.faceWidth : 0
                     height: root.dogHeight
                     source: Qt.resolvedUrl("../../assets/images/streak_dog_face.png")
                     fillMode: Image.PreserveAspectFit
