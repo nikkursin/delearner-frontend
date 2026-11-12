@@ -23,6 +23,7 @@ DLAppPage {
         today: ""
     })
     property var recentDays: []
+    property bool homeManualSyncActive: false
 
     readonly property int canonicalCurrentStreak: Math.max(0, Number(streakState.currentStreak || 0))
     // TODO: Remove after testing
@@ -43,12 +44,17 @@ DLAppPage {
                                                   : "Signed-in account")
 
     Component.onCompleted: reloadStreak()
+    Component.onDestruction: homeManualSyncActive = false
 
     Connections {
         target: appStateManager
 
         function onQuizStateChanged() { root.reloadStreak() }
-        function onSyncStatusChanged() { root.reloadStreak() }
+        function onSyncStatusChanged() {
+            root.reloadStreak()
+            if (root.homeManualSyncActive && !appStateManager.syncBusy)
+                root.homeManualSyncActive = false
+        }
         function onAuthStateChanged() { root.reloadStreak() }
     }
 
@@ -118,6 +124,11 @@ DLAppPage {
         return "Learning days are stored on this device and synchronized across your account."
     }
 
+    function requestHomeManualSync() {
+        var accepted = appStateManager.requestManualSync()
+        homeManualSyncActive = accepted === true && appStateManager.syncBusy
+    }
+
     Item {
         Layout.fillWidth: true
         Layout.maximumWidth: root.contentMaxWidth
@@ -177,39 +188,54 @@ DLAppPage {
                 focusPolicy: Qt.TabFocus
                 enabled: !appStateManager.syncBusy
                 Accessible.role: Accessible.Button
-                Accessible.name: "Synchronize now"
+                Accessible.name: appStateManager.syncError
+                                 && appStateManager.syncError.length > 0
+                                 ? "Retry synchronization"
+                                 : "Synchronize now"
                 Accessible.description: appStateManager.syncError
                                         && appStateManager.syncError.length > 0
                                         ? appStateManager.syncError
                                           + " Your learning data remains on this device."
                                         : appStateManager.syncStatus
-                onClicked: appStateManager.requestManualSync()
+                onClicked: root.requestHomeManualSync()
 
                 background: Rectangle {
+                    objectName: "homeSyncBackground"
                     radius: 16
-                    color: syncAction.down ? "#e3e3e3" : "#ffffff"
-                    border.color: syncAction.activeFocus ? "#ff5a19" : "#e4e4e4"
-                    border.width: 1
+                    color: syncAction.down ? "#e3e3e3" : "transparent"
+                    border.color: syncAction.activeFocus ? "#ff5a19" : "transparent"
+                    border.width: syncAction.activeFocus ? 1 : 0
                     opacity: syncAction.enabled ? 1 : 0.62
                 }
 
-                contentItem: Image {
-                    id: syncIcon
+                contentItem: Item {
+                    Image {
+                        id: syncIcon
 
-                    objectName: "homeSyncIcon"
-                    source: Qt.resolvedUrl("../../assets/images/refresh_icon.png")
-                    fillMode: Image.PreserveAspectFit
-                    sourceSize.width: 26
-                    sourceSize.height: 26
-                    opacity: syncAction.enabled ? 1 : 0.7
+                        objectName: "homeSyncIcon"
+                        anchors.centerIn: parent
+                        width: 24
+                        height: 24
+                        source: appStateManager.syncError
+                                && appStateManager.syncError.length > 0
+                                ? Qt.resolvedUrl("../../assets/icons/sync-refresh-error.svg")
+                                : Qt.resolvedUrl("../../assets/icons/sync-refresh-idle.svg")
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 24
+                        sourceSize.height: 24
+                        opacity: syncAction.enabled ? 1 : 0.55
+                        transformOrigin: Item.Center
 
-                    RotationAnimator on rotation {
-                        objectName: "homeSyncRotation"
-                        from: 0
-                        to: 360
-                        duration: 900
-                        loops: Animation.Infinite
-                        running: appStateManager.syncBusy
+                        RotationAnimator on rotation {
+                            objectName: "homeSyncRotation"
+                            from: 0
+                            to: 360
+                            duration: 900
+                            loops: Animation.Infinite
+                            running: root.homeManualSyncActive
+                                     && appStateManager.syncBusy
+                            onStopped: syncIcon.rotation = 0
+                        }
                     }
                 }
             }

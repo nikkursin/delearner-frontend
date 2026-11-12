@@ -15,6 +15,7 @@ TestCase {
 
     property int profileCalls: 0
     property int manualSyncCalls: 0
+    property bool manualSyncAccepted: true
     property int learningDayMutationCalls: 0
     property int quizCompletionCalls: 0
     property int outboxMutationCalls: 0
@@ -44,9 +45,11 @@ TestCase {
         function goSettingsPage() { tests.profileCalls += 1 }
         function requestManualSync() {
             tests.manualSyncCalls += 1
-            syncBusy = true
-            syncStatus = "Syncing…"
-            return true
+            if (tests.manualSyncAccepted) {
+                syncBusy = true
+                syncStatus = "Syncing…"
+            }
+            return tests.manualSyncAccepted
         }
         function saveLearningDay() { tests.learningDayMutationCalls += 1 }
         function recordQuizCompletion() { tests.quizCompletionCalls += 1 }
@@ -65,6 +68,7 @@ TestCase {
     function init() {
         profileCalls = 0
         manualSyncCalls = 0
+        manualSyncAccepted = true
         learningDayMutationCalls = 0
         quizCompletionCalls = 0
         outboxMutationCalls = 0
@@ -216,7 +220,8 @@ TestCase {
         return [
             { tag: "small-phone", width: 360, height: 720 },
             { tag: "phone", width: 393, height: 852 },
-            { tag: "tablet", width: 1024, height: 768 }
+            { tag: "tablet-portrait", width: 768, height: 1024 },
+            { tag: "tablet-landscape", width: 1024, height: 768 }
         ]
     }
 
@@ -237,6 +242,9 @@ TestCase {
         compare(sync.Accessible.name, "Synchronize now")
         verify(sync.width >= 44)
         verify(sync.height >= 44)
+        compare(findChild(page, "homeSyncIcon").width, 24)
+        compare(findChild(page, "homeSyncIcon").height, 24)
+        compare(findChild(page, "homeSyncBackground").color, "#00000000")
         verify(sync.x > profile.x)
         verify(sync.x + sync.width <= card.x + card.width + 1)
         compare(findChild(page, "homeGreeting").Accessible.name,
@@ -253,7 +261,11 @@ TestCase {
         var rotation = findChild(page, "homeSyncRotation")
 
         verify(sync.enabled)
-        verify(String(icon.source).indexOf("assets/images/refresh_icon.png") >= 0)
+        verify(String(icon.source).indexOf("assets/icons/sync-refresh-idle.svg") >= 0)
+        compare(icon.width, 24)
+        compare(icon.height, 24)
+        verify(!rotation.running)
+        compare(icon.rotation, 0)
         mouseClick(sync, sync.width / 2, sync.height / 2)
         compare(manualSyncCalls, 1)
         tryCompare(sync, "enabled", false)
@@ -263,15 +275,79 @@ TestCase {
         compare(manualSyncCalls, 1)
     }
 
+    function test_automaticSyncDoesNotAnimateHomeControl() {
+        appStateManager.syncBusy = true
+        appStateManager.syncStatus = "Automatic synchronization is running."
+        var page = createHome(393, 852, stateFor(1, false))
+        var sync = findChild(page, "homeSyncAction")
+        var rotation = findChild(page, "homeSyncRotation")
+
+        verify(!sync.enabled)
+        verify(!rotation.running)
+    }
+
+    function test_refusedManualSyncDoesNotAnimateHomeControl() {
+        manualSyncAccepted = false
+        var page = createHome(393, 852, stateFor(1, false))
+        var sync = findChild(page, "homeSyncAction")
+        var rotation = findChild(page, "homeSyncRotation")
+
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        compare(manualSyncCalls, 1)
+        verify(!rotation.running)
+    }
+
+    function test_manualSyncStopsAfterSuccess() {
+        var page = createHome(393, 852, stateFor(1, false))
+        var sync = findChild(page, "homeSyncAction")
+        var rotation = findChild(page, "homeSyncRotation")
+
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        tryVerify(function() { return rotation.running })
+
+        appStateManager.syncStatus = "Your changes are synchronized."
+        appStateManager.syncBusy = false
+        tryVerify(function() { return !rotation.running })
+    }
+
+    function test_manualSyncStopsAfterFailure() {
+        var page = createHome(393, 852, stateFor(1, false))
+        var sync = findChild(page, "homeSyncAction")
+        var icon = findChild(page, "homeSyncIcon")
+        var rotation = findChild(page, "homeSyncRotation")
+
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        tryVerify(function() { return rotation.running })
+
+        appStateManager.syncError = "Network unavailable"
+        appStateManager.syncBusy = false
+        tryVerify(function() { return !rotation.running })
+        verify(String(icon.source).indexOf("assets/icons/sync-refresh-error.svg") >= 0)
+        compare(sync.Accessible.name, "Retry synchronization")
+    }
+
     function test_syncFailureRemainsActionableAndProtectsLocalDataCopy() {
         appStateManager.syncError = "Network unavailable"
         var page = createHome(1024, 768, stateFor(1, false))
         var sync = findChild(page, "homeSyncAction")
+        var icon = findChild(page, "homeSyncIcon")
+        var rotation = findChild(page, "homeSyncRotation")
 
         verify(sync.enabled)
+        compare(sync.Accessible.name, "Retry synchronization")
+        verify(String(icon.source).indexOf("assets/icons/sync-refresh-error.svg") >= 0)
+        verify(!rotation.running)
         verify(sync.Accessible.description.indexOf("Network unavailable") >= 0)
         verify(sync.Accessible.description.indexOf("remains on this device") >= 0)
         verify(findChild(page, "homeStorageStatus").text.indexOf("safe on this device") >= 0)
+
+        appStateManager.syncError = ""
+        appStateManager.syncStatus = "Your changes are synchronized."
+        tryVerify(function() {
+            return String(icon.source).indexOf("assets/icons/sync-refresh-idle.svg") >= 0
+        })
+        compare(sync.Accessible.name, "Synchronize now")
+        verify(!rotation.running)
     }
 
     function test_offlineCopyDoesNotImplyLocalFailure() {
