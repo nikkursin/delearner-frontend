@@ -192,9 +192,7 @@ if(DELEARNER_BUILD_APP)
 
     target_compile_definitions(delearner
         PRIVATE
-            $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>
-            # // TODO: Remove after testing
-            $<$<CONFIG:Debug>:DELEARNER_STREAK_PREVIEW_ENABLED>)
+            $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>)
 
     target_link_libraries(delearner PRIVATE Felgo)
     target_link_libraries(delearner PRIVATE Qt6::Core)

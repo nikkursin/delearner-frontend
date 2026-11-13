@@ -581,6 +581,7 @@ void DLAppStateManager::setApplicationActive(bool active)
     m_applicationActive = active;
     qCInfo(dlSync).noquote() << "application_activity_changed"
                              << "active=" + QString::number(active);
+    emit applicationActivityChanged(active);
     if (m_applicationActive) {
         requestActiveSync(QStringLiteral("application_resumed"));
     }

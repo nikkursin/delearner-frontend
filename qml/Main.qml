@@ -208,10 +208,7 @@ App {
        Component {
               id: homePage
 
-              DLHomePage {
-                  // TODO: Remove after testing
-                  streakPreviewEnabled: developerStreakPreviewEnabled
-              }
+              DLHomePage {}
        }
 
        Component {

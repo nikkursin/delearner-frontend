@@ -208,6 +208,24 @@ void TestLearningDayRepository::missedDateResetsOnlyCurrentStreak()
     QCOMPARE(repository.currentStreak(), 0);
     QCOMPARE(repository.recentCompletedDates(),
              QVariantList({QStringLiteral("2026-05-03"), QStringLiteral("2026-05-01")}));
+
+    QVERIFY(repository.recordQuizCompletion());
+    QCOMPARE(repository.currentStreak(), 1);
+    QCOMPARE(repository.recentCompletedDates(),
+             QVariantList({QStringLiteral("2026-05-05"),
+                           QStringLiteral("2026-05-03"),
+                           QStringLiteral("2026-05-01")}));
+
+    QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral("DELETE FROM sync_outbox_events;")));
+    QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral("DELETE FROM learning_days;")));
+    for (const QString& timestamp : {
+             QStringLiteral("2028-02-28T20:00:00+01:00"),
+             QStringLiteral("2028-02-29T20:00:00+01:00"),
+             QStringLiteral("2028-03-01T20:00:00+01:00")}) {
+        clock = QDateTime::fromString(timestamp, Qt::ISODate);
+        QVERIFY(repository.recordQuizCompletion());
+    }
+    QCOMPARE(repository.currentStreak(), 3);
 }
 
 void TestLearningDayRepository::accountIsolationAndReviewResetPreserveLearningDays()

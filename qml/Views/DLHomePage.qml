@@ -26,16 +26,17 @@ DLAppPage {
     property bool homeManualSyncActive: false
     property bool homeManualSyncMinimumElapsed: false
     property bool homeManualSyncTerminal: false
+    property var localDateTimeProvider: function() { return new Date() }
+    property var rolloverDelayProvider: function(now) {
+        var nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1, 0)
+        return nextMidnight.getTime() - now.getTime()
+    }
+    property int minimumRolloverDelayMs: 1000
+    property var calendarLocale: Qt.locale()
+    property int calendarFirstDayOfWeek: calendarLocale.firstDayOfWeek
 
     readonly property int canonicalCurrentStreak: Math.max(0, Number(streakState.currentStreak || 0))
-    // TODO: Remove after testing
-    property bool streakPreviewEnabled: false
-    // TODO: Remove after testing
-    property int previewStreak: canonicalCurrentStreak
-    readonly property int currentStreak: streakPreviewEnabled
-                                         ? previewStreak
-                                         : canonicalCurrentStreak
-    readonly property var streakOrdinals: buildStreakOrdinals(currentStreak)
+    readonly property int currentStreak: canonicalCurrentStreak
     readonly property bool completedToday: streakState.completedToday === true
     readonly property real contentMaxWidth: 760
     readonly property string accountLabel: appStateManager.accountDisplayName
@@ -47,7 +48,18 @@ DLAppPage {
                                                   : "Signed-in account")
 
     Component.onCompleted: reloadStreak()
-    Component.onDestruction: resetHomeManualSyncVisualCycle()
+    Component.onDestruction: {
+        resetHomeManualSyncVisualCycle()
+        localDateRolloverTimer.stop()
+    }
+
+    Timer {
+        id: localDateRolloverTimer
+
+        objectName: "homeLocalDateRolloverTimer"
+        repeat: false
+        onTriggered: root.reloadStreak()
+    }
 
     Timer {
         id: manualSyncMinimumTimer
@@ -78,21 +90,25 @@ DLAppPage {
             root.resetHomeManualSyncVisualCycle()
             root.reloadStreak()
         }
+        function onApplicationActivityChanged(active) {
+            if (active)
+                root.reloadStreak()
+        }
     }
 
     function reloadStreak() {
-        var state = appStateManager.learningStreakState(32) || ({})
+        var state = appStateManager.learningStreakState(42) || ({})
         streakState = state
-        // TODO: Remove after testing
-        previewStreak = Math.max(0, Number(state.currentStreak || 0))
+        scheduleLocalDateRollover()
     }
 
-    function buildStreakOrdinals(streak) {
-        var count = Math.max(0, Math.floor(Number(streak) || 0))
-        var result = []
-        for (var ordinal = Math.max(1, count - 6); ordinal <= count; ++ordinal)
-            result.push(ordinal)
-        return result
+    function scheduleLocalDateRollover() {
+        localDateRolloverTimer.stop()
+        var now = localDateTimeProvider()
+        var requestedDelay = Number(rolloverDelayProvider(now))
+        localDateRolloverTimer.interval = Math.max(minimumRolloverDelayMs,
+                                                   isFinite(requestedDelay) ? requestedDelay : 60000)
+        localDateRolloverTimer.start()
     }
 
     function greetingName() {
@@ -337,21 +353,6 @@ DLAppPage {
                 wrapMode: Text.WordWrap
             }
 
-            // TODO: Remove after testing
-            Loader {
-                id: streakPreviewLoader
-
-                objectName: "homeStreakPreviewLoader"
-                Layout.fillWidth: true
-                active: root.streakPreviewEnabled
-                visible: active
-                sourceComponent: DLStreakPreview {
-                    realStreakValue: root.canonicalCurrentStreak
-                    previewValue: root.previewStreak
-                    onPreviewValueRequested: value => root.previewStreak = value
-                }
-            }
-
             Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: root.currentStreak > 0 ? streakDog.implicitHeight : 42
@@ -381,56 +382,14 @@ DLAppPage {
                 }
             }
 
-            RowLayout {
-                objectName: "homeStreakOrdinals"
+            DLMonthCalendar {
+                objectName: "homeMonthCalendar"
                 Layout.fillWidth: true
-                Layout.topMargin: 4
-                spacing: 4
-                visible: root.currentStreak > 0
-
-                Repeater {
-                    model: root.streakOrdinals
-
-                    delegate: ColumnLayout {
-                        id: ordinalCell
-
-                        required property int modelData
-                        Layout.fillWidth: true
-                        spacing: 5
-
-                        Text {
-                            objectName: "homeStreakOrdinal" + ordinalCell.modelData
-                            Layout.fillWidth: true
-                            text: String(ordinalCell.modelData)
-                            color: ordinalCell.modelData === root.currentStreak
-                                   ? "#ff5a19"
-                                   : "#666666"
-                            font.pixelSize: 11
-                            font.weight: ordinalCell.modelData === root.currentStreak
-                                         ? Font.Bold
-                                         : Font.Normal
-                            horizontalAlignment: Text.AlignHCenter
-                        }
-
-                        Rectangle {
-                            objectName: "homeStreakOrdinalState" + ordinalCell.modelData
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 27
-                            Layout.preferredHeight: 27
-                            radius: width / 2
-                            color: "#1d1d1d"
-                            Accessible.name: "Streak day " + ordinalCell.modelData + " complete"
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "✓"
-                                color: "#ffffff"
-                                font.pixelSize: 15
-                                font.weight: Font.Bold
-                            }
-                        }
-                    }
-                }
+                Layout.topMargin: 5
+                todayIso: root.streakState.today || ""
+                completedDates: root.streakState.completedDates || []
+                calendarLocale: root.calendarLocale
+                firstDayOfWeek: root.calendarFirstDayOfWeek
             }
 
             Text {

@@ -37,6 +37,7 @@ TestCase {
         })
 
         signal quizStateChanged()
+        signal applicationActivityChanged(bool active)
 
         onSyncErrorChanged: syncStatusChanged()
         onSyncBusyChanged: syncStatusChanged()
@@ -119,6 +120,15 @@ TestCase {
         }
     }
 
+    function stateAt(today, streak, completedDates) {
+        return {
+            currentStreak: streak,
+            completedDates: completedDates,
+            completedToday: completedDates.indexOf(today) >= 0,
+            today: today
+        }
+    }
+
     function test_truthfulStateVariants() {
         var zeroPage = createHome(393, 852, stateFor(0, false))
         compare(findChild(zeroPage, "homeStreakCount").text, "0 day streak")
@@ -137,40 +147,42 @@ TestCase {
         verify(findChild(atRiskPage, "homeStreakSupport").text.indexOf("keep your streak") >= 0)
     }
 
-    function test_streakOrdinalsAreAscendingAndEndAtDisplayedCount_data() {
-        return [
-            { tag: "three", streak: 3, first: 1 },
-            { tag: "eight", streak: 8, first: 2 },
-            { tag: "twenty-six", streak: 26, first: 20 }
-        ]
-    }
+    function test_compactCalendarShowsWholeMonthAndTruthfulStates() {
+        var page = createHome(393, 852,
+                              stateAt("2026-05-05", 0,
+                                      ["2026-05-03", "2026-05-01"]))
+        page.calendarFirstDayOfWeek = 1
+        var calendar = findChild(page, "homeMonthCalendar")
 
-    function test_streakOrdinalsAreAscendingAndEndAtDisplayedCount(data) {
-        var page = createHome(393, 852, stateFor(data.streak, true))
-        var ordinalRow = findChild(page, "homeStreakOrdinals")
-
-        verify(ordinalRow.visible)
-        compare(page.streakOrdinals.length, Math.min(7, data.streak))
-        compare(page.streakOrdinals[0], data.first)
-        compare(page.streakOrdinals[page.streakOrdinals.length - 1], data.streak)
-
-        var previousX = -1
-        for (var ordinal = data.first; ordinal <= data.streak; ++ordinal) {
-            var label = findChild(page, "homeStreakOrdinal" + ordinal)
-            compare(label.text, String(ordinal))
-            var pagePosition = label.mapToItem(page, 0, 0)
-            verify(pagePosition.x > previousX)
-            previousX = pagePosition.x
-        }
-    }
-
-    function test_zeroStreakHidesOrdinalsAndRetainsGuidance() {
-        var page = createHome(393, 852, stateFor(0, false))
-
-        verify(!findChild(page, "homeStreakOrdinals").visible)
-        compare(page.streakOrdinals.length, 0)
+        compare(calendar.calendarYear, 2026)
+        compare(calendar.calendarMonth, 5)
+        compare(calendar.daysInMonth, 31)
+        compare(calendar.leadingBlankCount, 4)
+        compare(calendar.calendarCells.length, 35)
+        verify(calendar.height <= 210)
+        compare(findChild(page, "monthCalendarDay1").dayState, "completed")
+        compare(findChild(page, "monthCalendarDay2").dayState, "past-missed")
+        compare(findChild(page, "monthCalendarDay3").dayState, "completed")
+        compare(findChild(page, "monthCalendarDay5").dayState, "today-incomplete")
+        compare(findChild(page, "monthCalendarDay6").dayState, "future")
+        verify(findChild(page, "monthCalendarDay3").Accessible.name.indexOf("learning day completed") >= 0)
+        verify(findChild(page, "monthCalendarDay5").Accessible.name.indexOf("today, not yet completed") >= 0)
         compare(findChild(page, "homeStreakAction").text,
                 "Your first completed learning day will appear here.")
+    }
+
+    function test_calendarHandlesLeapMonthAndCompletedToday() {
+        var page = createHome(768, 1024,
+                              stateAt("2028-02-29", 1, ["2028-02-29"]))
+        page.calendarFirstDayOfWeek = 1
+        var calendar = findChild(page, "homeMonthCalendar")
+
+        compare(calendar.daysInMonth, 29)
+        compare(calendar.calendarCells.length, 35)
+        compare(findChild(page, "monthCalendarDay29").dayState, "today-completed")
+        verify(findChild(page, "monthCalendarDay29").Accessible.name.indexOf("today, learning day completed") >= 0)
+        verify(calendar.width > 0)
+        verify(calendar.height <= 210)
     }
 
     function test_streakRefreshesAfterQuizAndSyncChanges() {
@@ -195,11 +207,9 @@ TestCase {
             { tag: "seven", streak: 7, rows: 1, tailCount: 1 },
             { tag: "eight", streak: 8, rows: 2, tailCount: 1 },
             { tag: "fourteen", streak: 14, rows: 2, tailCount: 1 },
-            { tag: "fifteen", streak: 15, rows: 3, tailCount: 1 },
-            { tag: "twenty-one", streak: 21, rows: 3, tailCount: 1 },
-            { tag: "twenty-two", streak: 22, rows: 3, tailCount: 0 },
-            { tag: "twenty-six", streak: 26, rows: 3, tailCount: 0 },
-            { tag: "thirty", streak: 30, rows: 3, tailCount: 0 }
+            { tag: "fifteen", streak: 15, rows: 2, tailCount: 0 },
+            { tag: "twenty-six", streak: 26, rows: 2, tailCount: 0 },
+            { tag: "thirty", streak: 30, rows: 2, tailCount: 0 }
         ]
     }
 
@@ -213,7 +223,7 @@ TestCase {
         verify(dog !== null)
         verify(firstRow.width <= dog.width + 0.5)
         compare(middle.fillMode, Image.TileHorizontally)
-        compare(dog.visibleCapacity, 21)
+        compare(dog.visibleCapacity, 14)
         compare(dog.hasOverflow, data.streak > dog.visibleCapacity)
         compare(dog.rowCount, data.rows)
         compare(dog.tailCount, data.tailCount)
@@ -254,10 +264,10 @@ TestCase {
         var page = createHome(data.width, 1024, stateFor(26, true))
         var card = findChild(page, "homeStreakCard")
         var dog = findChild(page, "streakDog")
-        var face = findChild(page, "streakDogFace2")
+        var face = findChild(page, "streakDogFace1")
         var faceBounds = face.mapToItem(card, 0, 0)
 
-        compare(dog.rowCount, 3)
+        compare(dog.rowCount, 2)
         verify(dog.width > dog.tailWidth + dog.faceWidth)
         verify(dog.width <= card.width)
         verify(face.width === dog.faceWidth)
@@ -514,74 +524,47 @@ TestCase {
         verify(status.indexOf("lost") < 0)
     }
 
-    // TODO: Remove after testing
-    function test_developerPreviewChangesPresentationWithoutMutation_data() {
-        return [
-            { tag: "zero", streak: 0 },
-            { tag: "one", streak: 1 },
-            { tag: "seven", streak: 7 },
-            { tag: "eight", streak: 8 },
-            { tag: "ten", streak: 10 },
-            { tag: "eleven", streak: 11 },
-            { tag: "fourteen", streak: 14 },
-            { tag: "fifteen", streak: 15 },
-            { tag: "thirty", streak: 30 }
-        ]
+    function test_rolloverResetsMissedStreakWithoutRestartAndPreservesHistory() {
+        var page = createHome(393, 852,
+                              stateAt("2026-05-04", 1, ["2026-05-03", "2026-05-01"]))
+        compare(page.currentStreak, 1)
+        compare(findChild(page, "homeStreakEyebrow").text, "KEEP SHOWING UP")
+
+        appStateManager.injectedStreakState =
+                stateAt("2026-05-05", 0, ["2026-05-03", "2026-05-01"])
+        page.minimumRolloverDelayMs = 10
+        page.rolloverDelayProvider = function(now) { return 35 }
+        page.scheduleLocalDateRollover()
+
+        tryCompare(page, "currentStreak", 0, 500)
+        compare(findChild(page, "homeStreakCount").text, "0 day streak")
+        compare(findChild(page, "streakDog").rowCount, 0)
+        compare(findChild(page, "monthCalendarDay1").dayState, "completed")
+        compare(findChild(page, "monthCalendarDay3").dayState, "completed")
+        compare(findChild(page, "monthCalendarDay5").dayState, "today-incomplete")
+
+        appStateManager.injectedStreakState =
+                stateAt("2026-05-05", 1,
+                        ["2026-05-05", "2026-05-03", "2026-05-01"])
+        appStateManager.quizStateChanged()
+        tryCompare(page, "currentStreak", 1)
+        compare(findChild(page, "monthCalendarDay5").dayState, "today-completed")
+        compare(findChild(page, "monthCalendarDay3").dayState, "completed")
     }
 
-    function test_developerPreviewChangesPresentationWithoutMutation(data) {
-        var page = createHome(393, 852, stateFor(4, true))
-        page.streakPreviewEnabled = true
+    function test_resumeRefreshesStreakFromCanonicalRepositoryState() {
+        var page = createHome(393, 852,
+                              stateAt("2026-12-31", 2,
+                                      ["2026-12-31", "2026-12-30"]))
+        compare(page.currentStreak, 2)
 
-        var loader = findChild(page, "homeStreakPreviewLoader")
-        tryCompare(loader, "status", Loader.Ready)
-        var slider = findChild(page, "streakPreviewSlider")
-        verify(slider !== null)
-
-        slider.value = data.streak
-        tryCompare(page, "previewStreak", data.streak)
-        compare(findChild(page, "homeStreakCount").text,
-                data.streak + " day streak")
-        compare(findChild(page, "streakDog").rowCount,
-                Math.min(3, Math.ceil(data.streak / 7)))
-        compare(page.streakOrdinals.length, Math.min(7, data.streak))
-        if (data.streak > 0)
-            compare(page.streakOrdinals[page.streakOrdinals.length - 1], data.streak)
-        compare(page.canonicalCurrentStreak, 4)
-        compare(appStateManager.injectedStreakState.currentStreak, 4)
-        compare(learningDayMutationCalls, 0)
-        compare(quizCompletionCalls, 0)
-        compare(outboxMutationCalls, 0)
-        compare(manualSyncCalls, 0)
+        appStateManager.injectedStreakState = stateAt("2027-01-02", 0,
+                                                       ["2026-12-31", "2026-12-30"])
+        appStateManager.applicationActivityChanged(true)
+        tryCompare(page, "currentStreak", 0)
+        compare(findChild(page, "homeMonthCalendar").calendarYear, 2027)
+        compare(findChild(page, "homeMonthCalendar").calendarMonth, 1)
+        compare(findChild(page, "monthCalendarDay2").dayState, "today-incomplete")
     }
 
-    // TODO: Remove after testing
-    function test_developerPreviewCanReturnToCanonicalPresentation() {
-        var page = createHome(393, 852, stateFor(8, true))
-        page.streakPreviewEnabled = true
-        var loader = findChild(page, "homeStreakPreviewLoader")
-        tryCompare(loader, "status", Loader.Ready)
-        var slider = findChild(page, "streakPreviewSlider")
-
-        slider.value = 15
-        tryCompare(page, "previewStreak", 15)
-        slider.value = 8
-        tryCompare(page, "previewStreak", 8)
-
-        compare(page.currentStreak, page.canonicalCurrentStreak)
-        verify(findChild(page, "streakPreviewLabel").text.indexOf("matches real streak") >= 0)
-        compare(appStateManager.injectedStreakState.currentStreak, 8)
-    }
-
-    // TODO: Remove after testing
-    function test_releaseModeHasNoPreviewControlOrAccessibleSlider() {
-        var page = createHome(393, 852, stateFor(7, true))
-        var loader = findChild(page, "homeStreakPreviewLoader")
-
-        compare(page.streakPreviewEnabled, false)
-        compare(loader.active, false)
-        compare(loader.item, null)
-        compare(findChild(page, "streakPreviewControl"), null)
-        compare(findChild(page, "streakPreviewSlider"), null)
-    }
 }

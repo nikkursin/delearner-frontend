@@ -8,7 +8,7 @@ Item {
     property int streakCount: 0
     property real availableWidth: width
 
-    readonly property int visibleCapacity: 21
+    readonly property int visibleCapacity: 14
     readonly property int visibleStreakCount: Math.min(Math.max(0, streakCount), visibleCapacity)
     readonly property bool hasOverflow: streakCount > visibleCapacity
     readonly property int rowCount: visibleStreakCount <= 0

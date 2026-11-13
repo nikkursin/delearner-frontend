@@ -178,6 +178,7 @@ public:
 
 signals:
     void syncStatusChanged();
+    void applicationActivityChanged(bool active);
 
     void currentScreenChanged();
     void lastErrorChanged();
