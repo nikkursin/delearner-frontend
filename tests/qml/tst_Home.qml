@@ -38,6 +38,9 @@ TestCase {
 
         signal quizStateChanged()
 
+        onSyncErrorChanged: syncStatusChanged()
+        onSyncBusyChanged: syncStatusChanged()
+
         function learningStreakState(recentDateLimit) {
             return injectedStreakState
         }
@@ -86,12 +89,15 @@ TestCase {
         }
     }
 
-    function createHome(width, height, state) {
+    function createHome(width, height, state, minimumSyncDuration) {
         appStateManager.injectedStreakState = state
-        var page = createTemporaryObject(homeComponent, tests, {
+        var properties = {
             width: width,
             height: height
-        })
+        }
+        if (minimumSyncDuration !== undefined)
+            properties.manualSyncMinimumDurationMs = minimumSyncDuration
+        var page = createTemporaryObject(homeComponent, tests, properties)
         verify(page !== null)
         wait(30)
         return page
@@ -293,6 +299,7 @@ TestCase {
         compare(findChild(page, "homeSyncIcon").width, 24)
         compare(findChild(page, "homeSyncIcon").height, 24)
         compare(findChild(page, "homeSyncBackground").color, "#00000000")
+        compare(page.manualSyncMinimumDurationMs, 2500)
         verify(sync.x > profile.x)
         verify(sync.x + sync.width <= card.x + card.width + 1)
         compare(findChild(page, "homeGreeting").Accessible.name,
@@ -303,7 +310,7 @@ TestCase {
     }
 
     function test_manualSyncUsesExistingActionOnceAndDisablesWhileBusy() {
-        var page = createHome(393, 852, stateFor(1, false))
+        var page = createHome(393, 852, stateFor(1, false), 80)
         var sync = findChild(page, "homeSyncAction")
         var icon = findChild(page, "homeSyncIcon")
         var rotation = findChild(page, "homeSyncRotation")
@@ -345,23 +352,47 @@ TestCase {
         verify(!rotation.running)
     }
 
-    function test_manualSyncStopsAfterSuccess() {
-        var page = createHome(393, 852, stateFor(1, false))
+    function test_fastManualSyncKeepsMinimumAnimationThenStops() {
+        var page = createHome(393, 852, stateFor(1, false), 80)
         var sync = findChild(page, "homeSyncAction")
         var rotation = findChild(page, "homeSyncRotation")
 
+        compare(page.manualSyncMinimumDurationMs, 80)
         mouseClick(sync, sync.width / 2, sync.height / 2)
         tryVerify(function() { return rotation.running })
 
         appStateManager.syncStatus = "Your changes are synchronized."
         appStateManager.syncBusy = false
+        verify(rotation.running)
+        verify(!sync.enabled)
+        wait(35)
+        verify(rotation.running)
         tryVerify(function() { return !rotation.running })
+        verify(sync.enabled)
     }
 
-    function test_manualSyncStopsAfterFailure() {
-        var page = createHome(393, 852, stateFor(1, false))
+    function test_slowManualSyncContinuesPastMinimumUntilSuccess() {
+        var page = createHome(393, 852, stateFor(1, false), 40)
+        var sync = findChild(page, "homeSyncAction")
+        var rotation = findChild(page, "homeSyncRotation")
+
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        tryVerify(function() { return rotation.running })
+        wait(70)
+        verify(rotation.running)
+        verify(!sync.enabled)
+
+        appStateManager.syncStatus = "Your changes are synchronized."
+        appStateManager.syncBusy = false
+        tryVerify(function() { return !rotation.running })
+        verify(sync.enabled)
+    }
+
+    function test_earlyFailureShowsStationaryMarkWhileArrowsFinishMinimum() {
+        var page = createHome(393, 852, stateFor(1, false), 80)
         var sync = findChild(page, "homeSyncAction")
         var icon = findChild(page, "homeSyncIcon")
+        var errorMark = findChild(page, "homeSyncErrorMark")
         var rotation = findChild(page, "homeSyncRotation")
 
         mouseClick(sync, sync.width / 2, sync.height / 2)
@@ -369,9 +400,57 @@ TestCase {
 
         appStateManager.syncError = "Network unavailable"
         appStateManager.syncBusy = false
+        tryVerify(function() { return errorMark.visible })
+        verify(rotation.running)
+        compare(errorMark.rotation, 0)
+        verify(String(icon.source).indexOf("assets/icons/sync-refresh-idle.svg") >= 0)
+        verify(String(errorMark.source).indexOf("assets/icons/red-exclamation-mark.svg") >= 0)
         tryVerify(function() { return !rotation.running })
-        verify(String(icon.source).indexOf("assets/icons/sync-refresh-error.svg") >= 0)
+        compare(icon.rotation, 0)
+        compare(errorMark.rotation, 0)
+        verify(errorMark.visible)
         compare(sync.Accessible.name, "Retry synchronization")
+    }
+
+    function test_lateFailureStopsArrowsAndKeepsStationaryMark() {
+        var page = createHome(393, 852, stateFor(1, false), 40)
+        var sync = findChild(page, "homeSyncAction")
+        var errorMark = findChild(page, "homeSyncErrorMark")
+        var rotation = findChild(page, "homeSyncRotation")
+
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        wait(70)
+        verify(rotation.running)
+
+        appStateManager.syncError = "Network unavailable"
+        appStateManager.syncBusy = false
+        tryVerify(function() { return !rotation.running })
+        verify(errorMark.visible)
+        compare(errorMark.rotation, 0)
+        verify(sync.enabled)
+    }
+
+    function test_retryStartsNewCycleAndRecoveryClearsErrorWithoutAnimation() {
+        appStateManager.syncError = "Network unavailable"
+        var page = createHome(393, 852, stateFor(1, false), 50)
+        var sync = findChild(page, "homeSyncAction")
+        var errorMark = findChild(page, "homeSyncErrorMark")
+        var rotation = findChild(page, "homeSyncRotation")
+
+        verify(errorMark.visible)
+        verify(!rotation.running)
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        compare(manualSyncCalls, 1)
+        tryVerify(function() { return rotation.running })
+
+        appStateManager.syncError = ""
+        appStateManager.syncStatus = "Your changes are synchronized."
+        appStateManager.syncBusy = false
+        tryVerify(function() { return !errorMark.visible })
+        tryVerify(function() { return !rotation.running })
+        wait(20)
+        verify(!rotation.running)
+        compare(manualSyncCalls, 1)
     }
 
     function test_syncFailureRemainsActionableAndProtectsLocalDataCopy() {
@@ -379,11 +458,15 @@ TestCase {
         var page = createHome(1024, 768, stateFor(1, false))
         var sync = findChild(page, "homeSyncAction")
         var icon = findChild(page, "homeSyncIcon")
+        var errorMark = findChild(page, "homeSyncErrorMark")
         var rotation = findChild(page, "homeSyncRotation")
 
         verify(sync.enabled)
         compare(sync.Accessible.name, "Retry synchronization")
-        verify(String(icon.source).indexOf("assets/icons/sync-refresh-error.svg") >= 0)
+        verify(String(icon.source).indexOf("assets/icons/sync-refresh-idle.svg") >= 0)
+        verify(String(errorMark.source).indexOf("assets/icons/red-exclamation-mark.svg") >= 0)
+        verify(errorMark.visible)
+        compare(errorMark.rotation, 0)
         verify(!rotation.running)
         verify(sync.Accessible.description.indexOf("Network unavailable") >= 0)
         verify(sync.Accessible.description.indexOf("remains on this device") >= 0)
@@ -392,10 +475,33 @@ TestCase {
         appStateManager.syncError = ""
         appStateManager.syncStatus = "Your changes are synchronized."
         tryVerify(function() {
-            return String(icon.source).indexOf("assets/icons/sync-refresh-idle.svg") >= 0
+            return !errorMark.visible
         })
         compare(sync.Accessible.name, "Synchronize now")
         verify(!rotation.running)
+    }
+
+    function test_sessionTransitionAndTeardownCancelVisualCycle() {
+        var page = createHome(393, 852, stateFor(1, false), 60)
+        var sync = findChild(page, "homeSyncAction")
+        var rotation = findChild(page, "homeSyncRotation")
+        var timer = findChild(page, "homeManualSyncMinimumTimer")
+
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        tryVerify(function() { return rotation.running })
+        verify(timer.running)
+
+        appStateManager.authState = "reauthentication_required"
+        tryVerify(function() { return !rotation.running })
+        verify(!timer.running)
+        verify(!page.homeManualSyncActive)
+
+        appStateManager.authState = "authenticated_session"
+        appStateManager.syncBusy = false
+        mouseClick(sync, sync.width / 2, sync.height / 2)
+        tryVerify(function() { return timer.running })
+        page.destroy()
+        wait(90)
     }
 
     function test_offlineCopyDoesNotImplyLocalFailure() {

@@ -22,7 +22,10 @@ DLAppPage {
         completedToday: false,
         today: ""
     })
+    property int manualSyncMinimumDurationMs: 2500
     property bool homeManualSyncActive: false
+    property bool homeManualSyncMinimumElapsed: false
+    property bool homeManualSyncTerminal: false
 
     readonly property int canonicalCurrentStreak: Math.max(0, Number(streakState.currentStreak || 0))
     // TODO: Remove after testing
@@ -44,7 +47,21 @@ DLAppPage {
                                                   : "Signed-in account")
 
     Component.onCompleted: reloadStreak()
-    Component.onDestruction: homeManualSyncActive = false
+    Component.onDestruction: resetHomeManualSyncVisualCycle()
+
+    Timer {
+        id: manualSyncMinimumTimer
+
+        objectName: "homeManualSyncMinimumTimer"
+        interval: root.manualSyncMinimumDurationMs
+        repeat: false
+        onTriggered: {
+            root.homeManualSyncMinimumElapsed = true
+            if (!appStateManager.syncBusy)
+                root.homeManualSyncTerminal = true
+            root.finishHomeManualSyncVisualCycleIfReady()
+        }
+    }
 
     Connections {
         target: appStateManager
@@ -52,10 +69,15 @@ DLAppPage {
         function onQuizStateChanged() { root.reloadStreak() }
         function onSyncStatusChanged() {
             root.reloadStreak()
-            if (root.homeManualSyncActive && !appStateManager.syncBusy)
-                root.homeManualSyncActive = false
+            if (root.homeManualSyncActive && !appStateManager.syncBusy) {
+                root.homeManualSyncTerminal = true
+                root.finishHomeManualSyncVisualCycleIfReady()
+            }
         }
-        function onAuthStateChanged() { root.reloadStreak() }
+        function onAuthStateChanged() {
+            root.resetHomeManualSyncVisualCycle()
+            root.reloadStreak()
+        }
     }
 
     function reloadStreak() {
@@ -102,8 +124,31 @@ DLAppPage {
     }
 
     function requestHomeManualSync() {
+        if (homeManualSyncActive || appStateManager.syncBusy)
+            return
+
         var accepted = appStateManager.requestManualSync()
-        homeManualSyncActive = accepted === true && appStateManager.syncBusy
+        if (accepted !== true)
+            return
+
+        homeManualSyncMinimumElapsed = false
+        homeManualSyncTerminal = !appStateManager.syncBusy
+        homeManualSyncActive = true
+        manualSyncMinimumTimer.restart()
+    }
+
+    function finishHomeManualSyncVisualCycleIfReady() {
+        if (homeManualSyncActive
+                && homeManualSyncMinimumElapsed
+                && homeManualSyncTerminal)
+            resetHomeManualSyncVisualCycle()
+    }
+
+    function resetHomeManualSyncVisualCycle() {
+        manualSyncMinimumTimer.stop()
+        homeManualSyncActive = false
+        homeManualSyncMinimumElapsed = false
+        homeManualSyncTerminal = false
     }
 
     Item {
@@ -163,7 +208,7 @@ DLAppPage {
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
                 focusPolicy: Qt.TabFocus
-                enabled: !appStateManager.syncBusy
+                enabled: !appStateManager.syncBusy && !root.homeManualSyncActive
                 Accessible.role: Accessible.Button
                 Accessible.name: appStateManager.syncError
                                  && appStateManager.syncError.length > 0
@@ -193,10 +238,7 @@ DLAppPage {
                         anchors.centerIn: parent
                         width: 24
                         height: 24
-                        source: appStateManager.syncError
-                                && appStateManager.syncError.length > 0
-                                ? Qt.resolvedUrl("../../assets/icons/sync-refresh-error.svg")
-                                : Qt.resolvedUrl("../../assets/icons/sync-refresh-idle.svg")
+                        source: Qt.resolvedUrl("../../assets/icons/sync-refresh-idle.svg")
                         fillMode: Image.PreserveAspectFit
                         sourceSize.width: 24
                         sourceSize.height: 24
@@ -210,9 +252,25 @@ DLAppPage {
                             duration: 900
                             loops: Animation.Infinite
                             running: root.homeManualSyncActive
-                                     && appStateManager.syncBusy
                             onStopped: syncIcon.rotation = 0
                         }
+                    }
+
+                    Image {
+                        id: syncErrorMark
+
+                        objectName: "homeSyncErrorMark"
+                        anchors.centerIn: parent
+                        width: 24
+                        height: 24
+                        source: Qt.resolvedUrl("../../assets/icons/red-exclamation-mark.svg")
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 24
+                        sourceSize.height: 24
+                        visible: appStateManager.syncError
+                                 && appStateManager.syncError.length > 0
+                        opacity: syncAction.enabled ? 1 : 0.55
+                        rotation: 0
                     }
                 }
             }
