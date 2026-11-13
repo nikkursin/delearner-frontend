@@ -14,7 +14,7 @@ DLAppPage {
     pageBackground: "#f5f5f5"
     pagePadding: 15
     pageTopPadding: 0
-    pageBottomPadding: 20
+    pageBottomPadding: root.safeAreaBottom + 20
 
     property var question: ({})
     property var progress: ({})
@@ -25,6 +25,19 @@ DLAppPage {
     readonly property color success: "#22b744"
     readonly property color error: "#ff493d"
     readonly property color continueColor: "#929090"
+    readonly property real horizontalContentSpace: Math.max(0, root.width
+                                                               - root.safeAreaLeft
+                                                               - root.safeAreaRight
+                                                               - (root.pagePadding * 2))
+    readonly property real sessionContentWidth: Math.min(root.horizontalContentSpace, 640)
+    readonly property real answerRegionWidth: Math.min(root.sessionContentWidth, 560)
+    readonly property real sessionMinimumHeight: 680
+    readonly property real targetSessionHeight: Math.max(root.sessionMinimumHeight,
+                                                         root.height - root.safeAreaTop
+                                                         - root.pageBottomPadding)
+    readonly property real promptFontSize: root.horizontalContentSpace < 340 ? 23
+                                                                              : root.horizontalContentSpace < 520 ? 27 : 30
+    readonly property real optionTargetHeight: root.height < 650 ? 52 : 56
 
     Component.onCompleted: refreshQuizState()
 
@@ -80,84 +93,138 @@ DLAppPage {
         return question.selectedAnswer === option ? error : lineColor;
     }
 
-    QuizHeader {
-        titleText: "Translation"
-    }
-
     ColumnLayout {
+        objectName: "translationQuizSessionLayout"
+
         Layout.fillWidth: true
-        Layout.topMargin: 12
+        Layout.maximumWidth: 640
+        Layout.minimumHeight: root.sessionMinimumHeight
+        Layout.preferredHeight: root.targetSessionHeight
+        Layout.alignment: Qt.AlignHCenter
         spacing: 0
 
-        ProgressBlock {}
-
-        Text {
-            objectName: "translationQuizPrompt"
-
-            Layout.fillWidth: true
-            Layout.topMargin: Math.max(34, Math.min(58, root.height * 0.075))
-            text: root.question.prompt || ""
-            color: root.ink
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-            font.pixelSize: 25
-            font.weight: Font.DemiBold
-        }
-
-        Text {
-            visible: root.errorMessage.length > 0
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            text: root.errorMessage
-            color: root.error
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            font.pixelSize: 13
-            font.weight: Font.DemiBold
+        QuizHeader {
+            titleText: "Translation"
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.topMargin: Math.max(36, Math.min(54, root.height * 0.065))
-            spacing: 7
+            Layout.fillHeight: true
+            Layout.topMargin: 12
+            spacing: 0
 
-            Repeater {
-                model: root.question.options || []
+            ProgressBlock {}
 
-                delegate: TranslationOption {
-                    required property string modelData
+            Rectangle {
+                objectName: "translationQuizPromptStage"
 
-                    text: modelData
-                    outlineColor: root.optionOutline(modelData)
-                    enabled: !Boolean(root.question.isAnswered)
-                    onClicked: root.submitAnswer(modelData)
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.maximumWidth: 560
+                Layout.minimumHeight: Math.max(root.height < 650 ? 132 : 180,
+                                               translationPrompt.implicitHeight + 48)
+                Layout.preferredHeight: Math.max(180, translationPrompt.implicitHeight + 48)
+                Layout.maximumHeight: Math.max(340, translationPrompt.implicitHeight + 48)
+                Layout.topMargin: root.height < 650 ? 10 : 18
+                Layout.alignment: Qt.AlignHCenter
+                radius: 18
+                color: "#f0f1f2"
+                border.color: "#e1e2e4"
+                border.width: 1
+
+                Text {
+                    id: translationPrompt
+                    objectName: "translationQuizPrompt"
+
+                    anchors.fill: parent
+                    anchors.margins: root.horizontalContentSpace < 340 ? 20 : 28
+                    text: root.question.prompt || ""
+                    color: root.ink
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: root.promptFontSize
+                    font.weight: Font.DemiBold
                 }
             }
-        }
 
-        Text {
-            objectName: "translationQuizFeedback"
+            Text {
+                visible: root.errorMessage.length > 0
+                Layout.fillWidth: true
+                Layout.maximumWidth: root.answerRegionWidth
+                Layout.topMargin: 8
+                Layout.alignment: Qt.AlignHCenter
+                text: root.errorMessage
+                color: root.error
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
 
-            visible: Boolean(root.question.isAnswered)
-            Layout.fillWidth: true
-            Layout.topMargin: 14
-            text: root.question.feedback || ""
-            color: root.question.isCorrect ? root.success : root.error
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            font.pixelSize: 15
-            font.weight: Font.DemiBold
-        }
+            Item {
+                objectName: "translationQuizFlexibleSpacer"
 
-        ContinueButton {
-            objectName: "translationQuizContinue"
+                Layout.fillHeight: true
+                Layout.minimumHeight: 0
+            }
 
-            visible: Boolean(root.question.isAnswered)
-            Layout.topMargin: 14
-            text: (root.progress.number || 0) >= (root.progress.total || 0) ? "Show Results" : "Next Question"
-            onClicked: root.continueQuiz()
+            ColumnLayout {
+                objectName: "translationQuizAnswerRegion"
+
+                Layout.fillWidth: true
+                Layout.preferredWidth: root.answerRegionWidth
+                Layout.maximumWidth: 560
+                Layout.topMargin: root.height < 650 ? 10 : 18
+                Layout.alignment: Qt.AlignHCenter | Qt.AlignBottom
+                spacing: 10
+
+                Repeater {
+                    model: root.question.options || []
+
+                    delegate: TranslationOption {
+                        required property string modelData
+
+                        text: modelData
+                        outlineColor: root.optionOutline(modelData)
+                        enabled: !Boolean(root.question.isAnswered)
+                        onClicked: root.submitAnswer(modelData)
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 104
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: 8
+
+                        Text {
+                            objectName: "translationQuizFeedback"
+
+                            visible: Boolean(root.question.isAnswered)
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 34
+                            text: root.question.feedback || ""
+                            color: root.question.isCorrect ? root.success : root.error
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                        }
+
+                        ContinueButton {
+                            objectName: "translationQuizContinue"
+
+                            visible: Boolean(root.question.isAnswered)
+                            text: (root.progress.number || 0) >= (root.progress.total || 0) ? "Show Results" : "Next Question"
+                            onClicked: root.continueQuiz()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -263,12 +330,16 @@ DLAppPage {
         property color outlineColor: "transparent"
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 36
+        Layout.minimumHeight: 44
+        Layout.preferredHeight: implicitHeight
+        implicitHeight: Math.max(root.optionTargetHeight, optionLabel.implicitHeight + 20)
         opacity: 1
         font.pixelSize: 13
         font.weight: Font.Medium
 
         contentItem: Text {
+            id: optionLabel
+
             leftPadding: 14
             rightPadding: 14
             text: optionButton.text
@@ -276,8 +347,6 @@ DLAppPage {
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             wrapMode: Text.WordWrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
             font: optionButton.font
         }
 
@@ -299,7 +368,8 @@ DLAppPage {
         id: continueButton
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 42
+        Layout.minimumHeight: 44
+        Layout.preferredHeight: 52
         font.pixelSize: 13
         font.weight: Font.Medium
 

@@ -84,6 +84,14 @@ add_test(
 )
 
 add_test(
+    NAME TestQuizSessionLayoutUi
+    COMMAND "${CMAKE_COMMAND}"
+            -DTRANSLATION_SESSION_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLTranslationQuizSessionPage.qml
+            -DARTICLE_SESSION_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLArticleQuizSessionPage.qml
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/TestQuizSessionLayoutUi.cmake
+)
+
+add_test(
     NAME TestQuizResultsUi
     COMMAND "${CMAKE_COMMAND}"
             -DQUIZ_RESULTS_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLQuizResultsPage.qml

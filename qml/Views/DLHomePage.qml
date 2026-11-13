@@ -277,8 +277,8 @@ DLAppPage {
 
                         objectName: "homeSyncErrorMark"
                         anchors.centerIn: parent
-                        width: 24
-                        height: 24
+                        width: 18
+                        height: 18
                         source: Qt.resolvedUrl("../../assets/icons/red-exclamation-mark.svg")
                         fillMode: Image.PreserveAspectFit
                         sourceSize.width: 24
