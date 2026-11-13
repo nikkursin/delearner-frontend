@@ -353,41 +353,13 @@ DLAppPage {
                 wrapMode: Text.WordWrap
             }
 
-            Item {
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.currentStreak > 0 ? streakDog.implicitHeight : 42
-                Layout.topMargin: 11
-
-                Rectangle {
-                    visible: root.currentStreak === 0
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        verticalCenter: parent.verticalCenter
-                    }
-                    height: 4
-                    radius: 2
-                    color: "#ececec"
-                }
-
-                DLStreakDog {
-                    id: streakDog
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        top: parent.top
-                    }
-                    streakCount: root.currentStreak
-                    availableWidth: width
-                }
-            }
-
             DLMonthCalendar {
                 objectName: "homeMonthCalendar"
                 Layout.fillWidth: true
-                Layout.topMargin: 5
+                Layout.topMargin: 11
                 todayIso: root.streakState.today || ""
                 completedDates: root.streakState.completedDates || []
+                currentStreak: root.currentStreak
                 calendarLocale: root.calendarLocale
                 firstDayOfWeek: root.calendarFirstDayOfWeek
             }

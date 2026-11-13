@@ -129,6 +129,24 @@ TestCase {
         }
     }
 
+    function consecutiveState(today, streak, completedToday, extraDates) {
+        var todayParts = today.split("-")
+        var end = new Date(Date.UTC(Number(todayParts[0]),
+                                    Number(todayParts[1]) - 1,
+                                    Number(todayParts[2])))
+        if (!completedToday)
+            end.setUTCDate(end.getUTCDate() - 1)
+        var completedDates = extraDates ? extraDates.slice() : []
+        for (var offset = 0; offset < streak; ++offset) {
+            var date = new Date(end.getTime())
+            date.setUTCDate(date.getUTCDate() - offset)
+            var iso = date.toISOString().slice(0, 10)
+            if (completedDates.indexOf(iso) < 0)
+                completedDates.push(iso)
+        }
+        return stateAt(today, streak, completedDates)
+    }
+
     function test_truthfulStateVariants() {
         var zeroPage = createHome(393, 852, stateFor(0, false))
         compare(findChild(zeroPage, "homeStreakCount").text, "0 day streak")
@@ -228,83 +246,153 @@ TestCase {
         compare(findChild(page, "homeStreakCount").text, "10 day streak")
     }
 
-    function test_dogCompositionAcrossRequiredStreaks_data() {
+    function test_integratedDogTrackAcrossRequiredRows_data() {
         return [
-            { tag: "one", streak: 1, rows: 1, tailCount: 1 },
-            { tag: "seven", streak: 7, rows: 1, tailCount: 1 },
-            { tag: "eight", streak: 8, rows: 2, tailCount: 1 },
-            { tag: "fourteen", streak: 14, rows: 2, tailCount: 1 },
-            { tag: "fifteen", streak: 15, rows: 2, tailCount: 0 },
-            { tag: "twenty-six", streak: 26, rows: 2, tailCount: 0 },
-            { tag: "thirty", streak: 30, rows: 2, tailCount: 0 }
+            { tag: "zero", today: "2026-05-05", streak: 0,
+              completedToday: false, segments: 0, connectors: 0,
+              tailCount: 0, faceCount: 0 },
+            { tag: "one", today: "2026-05-05", streak: 1,
+              completedToday: true, segments: 1, connectors: 0,
+              tailCount: 1, faceCount: 1 },
+            { tag: "dates-nine-through-twelve", today: "2026-11-12", streak: 4,
+              completedToday: true, segments: 1, connectors: 0,
+              tailCount: 1, faceCount: 1 },
+            { tag: "two-rows", today: "2026-05-12", streak: 8,
+              completedToday: true, segments: 2, connectors: 1,
+              tailCount: 1, faceCount: 1 },
+            { tag: "three-rows", today: "2026-05-20", streak: 15,
+              completedToday: true, segments: 3, connectors: 2,
+              tailCount: 1, faceCount: 1 },
+            { tag: "all-six-rows", today: "2026-08-31", streak: 31,
+              completedToday: true, segments: 6, connectors: 5,
+              tailCount: 1, faceCount: 1 }
         ]
     }
 
-    function test_dogCompositionAcrossRequiredStreaks(data) {
-        var page = createHome(393, 852, stateFor(data.streak, true))
-        var dog = findChild(page, "streakDog")
-        var firstRow = findChild(page, "streakDogRow0")
-        var middle = findChild(page, "streakDogMiddle0")
+    function test_integratedDogTrackAcrossRequiredRows(data) {
+        var state = data.streak > 0
+                ? consecutiveState(data.today, data.streak,
+                                   data.completedToday, [])
+                : stateAt(data.today, 0, ["2026-05-01"])
+        var page = createHome(393, 852, state)
+        page.calendarFirstDayOfWeek = 1
+        var calendar = findChild(page, "homeMonthCalendar")
 
         compare(findChild(page, "homeStreakCount").text, data.streak + " day streak")
-        verify(dog !== null)
-        verify(firstRow.width <= dog.width + 0.5)
-        compare(middle.fillMode, Image.TileHorizontally)
-        compare(dog.visibleCapacity, 14)
-        compare(dog.hasOverflow, data.streak > dog.visibleCapacity)
-        compare(dog.rowCount, data.rows)
-        compare(dog.tailCount, data.tailCount)
-        compare(dog.faceCount, 1)
+        compare(calendar.streakSegments.length, data.segments)
+        compare(calendar.connectorCount, data.connectors)
+        compare(calendar.tailCount, data.tailCount)
+        compare(calendar.faceCount, data.faceCount)
+        compare(findChild(page, "monthCalendarDogTail").visible,
+                data.tailCount === 1)
+        compare(findChild(page, "monthCalendarDogFace").visible,
+                data.faceCount === 1)
 
         var representedDays = 0
-        for (var rowIndex = 0; rowIndex < dog.rowCount; ++rowIndex) {
-            var row = findChild(page, "streakDogRow" + rowIndex)
-            var expectedSpan = Math.min(7,
-                                        Math.min(data.streak, dog.visibleCapacity)
-                                        - (rowIndex * 7))
-            compare(row.daySpan, expectedSpan)
-            verify(row.width <= dog.width + 0.5)
-            compare(row.hasTail, data.tailCount === 1 && rowIndex === 0)
-            compare(row.hasFace, rowIndex === dog.rowCount - 1)
-            compare(findChild(page, "streakDogTail" + rowIndex).visible,
-                    row.hasTail)
-            compare(findChild(page, "streakDogFace" + rowIndex).visible,
-                    row.hasFace)
-            if (rowIndex > 0 && rowIndex < dog.rowCount - 1) {
-                verify(!row.hasTail)
-                verify(!row.hasFace)
-            }
-            representedDays += row.daySpan
+        for (var rowIndex = 0; rowIndex < calendar.streakSegments.length;
+             ++rowIndex) {
+            var segment = calendar.streakSegments[rowIndex]
+            representedDays += segment.dayCount
+            var segmentItem = findChild(page,
+                                        "monthCalendarStreakSegment" + rowIndex)
+            verify(segmentItem.width >= calendar.dayCircleDiameter)
+            compare(segmentItem.z, 0)
         }
-        compare(representedDays, Math.min(data.streak, dog.visibleCapacity))
+        compare(representedDays, calendar.visibleStreakDateCount)
+        compare(calendar.streakSegments.length > 0
+                ? calendar.streakSegments.length - 1 : 0,
+                calendar.connectorCount)
     }
 
-    function test_dogAssetsStayInsideCardAtSupportedWidths_data() {
+    function test_fixedCircleAndDogGeometryAtSupportedWidths_data() {
         return [
-            { tag: "narrow-phone", width: 360 },
-            { tag: "phone", width: 393 },
-            { tag: "tablet", width: 768 }
+            { tag: "narrow-phone", width: 320, height: 700 },
+            { tag: "phone", width: 393, height: 852 },
+            { tag: "tablet-portrait", width: 768, height: 1024 },
+            { tag: "tablet-landscape", width: 1024, height: 768 }
         ]
     }
 
-    function test_dogAssetsStayInsideCardAtSupportedWidths(data) {
-        var page = createHome(data.width, 1024, stateFor(26, true))
-        var card = findChild(page, "homeStreakCard")
-        var dog = findChild(page, "streakDog")
-        var face = findChild(page, "streakDogFace1")
-        var faceBounds = face.mapToItem(card, 0, 0)
+    function test_fixedCircleAndDogGeometryAtSupportedWidths(data) {
+        var page = createHome(data.width, data.height,
+                              consecutiveState("2026-08-31", 31, true, []))
+        page.calendarFirstDayOfWeek = 1
+        var calendar = findChild(page, "homeMonthCalendar")
+        var grid = findChild(page, "monthCalendarDateGrid")
+        var face = findChild(page, "monthCalendarDogFace")
+        var tail = findChild(page, "monthCalendarDogTail")
 
-        compare(dog.rowCount, 2)
-        verify(dog.width > dog.tailWidth + dog.faceWidth)
-        verify(dog.width <= card.width)
-        verify(face.width === dog.faceWidth)
-        verify(face.height === dog.dogHeight)
-        verify(faceBounds.x >= 0)
-        verify(faceBounds.x + face.width <= card.width + 0.5)
-        verify(faceBounds.y >= 0)
-        verify(faceBounds.y + face.height <= card.height + 0.5)
-        for (var rowIndex = 0; rowIndex < dog.rowCount; ++rowIndex)
-            verify(findChild(page, "streakDogRow" + rowIndex).width <= dog.width + 0.5)
+        verify(calendar.dayCircleDiameter >= 30)
+        verify(calendar.dayCircleDiameter <= 34)
+        verify(calendar.calendarGridWidth <= 420)
+        verify(calendar.calendarGridWidth <= calendar.width)
+        verify(calendar.height <= 220)
+        compare(calendar.dayRowCount, 6)
+        compare(calendar.streakSegments.length, 6)
+        compare(calendar.connectorCount, 5)
+        for (var day = 1; day <= 31; ++day) {
+            var dayItem = findChild(page, "monthCalendarDay" + day)
+            compare(dayItem.circleDiameter, calendar.dayCircleDiameter)
+            compare(dayItem.width, calendar.calendarColumnWidth)
+            verify(dayItem.z > findChild(page,
+                                         "monthCalendarStreakSegment0").z)
+        }
+        verify(face.visible)
+        verify(tail.visible)
+        verify(face.x >= 0)
+        verify(face.x + face.width <= grid.width + 0.5)
+        verify(tail.x >= 0)
+        verify(tail.x + tail.width <= grid.width + 0.5)
+        verify(face.Accessible.ignored)
+        verify(tail.Accessible.ignored)
+    }
+
+    function test_streakBeginningBeforeMonthHidesTailAndKeepsOneFace() {
+        var page = createHome(393, 852,
+                              consecutiveState("2026-05-05", 10, true,
+                                               ["2026-05-01"]))
+        page.calendarFirstDayOfWeek = 1
+        var calendar = findChild(page, "homeMonthCalendar")
+
+        verify(calendar.streakBeginsBeforeVisibleMonth)
+        compare(calendar.visibleStreakDateCount, 5)
+        compare(calendar.tailCount, 0)
+        compare(calendar.faceCount, 1)
+        verify(!findChild(page, "monthCalendarDogTail").visible)
+        verify(findChild(page, "monthCalendarDogFace").visible)
+    }
+
+    function test_historicalCompletionDoesNotExtendCurrentDog() {
+        var page = createHome(393, 852,
+                              consecutiveState("2026-05-05", 3, true,
+                                               ["2026-05-01"]))
+        page.calendarFirstDayOfWeek = 1
+        var calendar = findChild(page, "homeMonthCalendar")
+
+        compare(findChild(page, "monthCalendarDay1").dayState, "completed")
+        verify(!findChild(page, "monthCalendarDay1").inCurrentStreak)
+        verify(findChild(page, "monthCalendarDay3").inCurrentStreak)
+        verify(findChild(page, "monthCalendarDay5").inCurrentStreak)
+        compare(calendar.visibleStreakDateCount, 3)
+        compare(calendar.streakSegments.length, 2)
+    }
+
+    function test_atRiskStreakUsesYesterdayAndMonthBoundaryStaysTruthful() {
+        var atRiskPage = createHome(393, 852,
+                                    consecutiveState("2026-05-05", 1, false, []))
+        atRiskPage.calendarFirstDayOfWeek = 1
+        var atRiskCalendar = findChild(atRiskPage, "homeMonthCalendar")
+        verify(findChild(atRiskPage, "monthCalendarDay4").inCurrentStreak)
+        verify(!findChild(atRiskPage, "monthCalendarDay5").inCurrentStreak)
+        compare(atRiskCalendar.visibleStreakDateCount, 1)
+
+        var boundaryPage = createHome(393, 852,
+                                      consecutiveState("2026-06-01", 4, false, []))
+        boundaryPage.calendarFirstDayOfWeek = 1
+        var boundaryCalendar = findChild(boundaryPage, "homeMonthCalendar")
+        compare(boundaryCalendar.visibleStreakDateCount, 0)
+        compare(boundaryCalendar.tailCount, 0)
+        compare(boundaryCalendar.faceCount, 0)
     }
 
     function test_phoneTabletLayoutAndAccessibility_data() {
@@ -565,7 +653,8 @@ TestCase {
 
         tryCompare(page, "currentStreak", 0, 500)
         compare(findChild(page, "homeStreakCount").text, "0 day streak")
-        compare(findChild(page, "streakDog").rowCount, 0)
+        compare(findChild(page, "homeMonthCalendar").faceCount, 0)
+        compare(findChild(page, "homeMonthCalendar").tailCount, 0)
         compare(findChild(page, "monthCalendarDay1").dayState, "completed")
         compare(findChild(page, "monthCalendarDay3").dayState, "completed")
         compare(findChild(page, "monthCalendarDay5").dayState, "today-incomplete")
