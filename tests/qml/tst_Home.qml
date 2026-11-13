@@ -185,6 +185,33 @@ TestCase {
         verify(calendar.height <= 210)
     }
 
+    function test_calendarMonthLengthsAndResponsiveGeometry_data() {
+        return [
+            { tag: "28-day-phone", today: "2027-02-15", days: 28,
+              width: 393, height: 852 },
+            { tag: "29-day-tablet", today: "2028-02-29", days: 29,
+              width: 768, height: 1024 },
+            { tag: "30-day-phone", today: "2026-04-15", days: 30,
+              width: 360, height: 720 },
+            { tag: "31-day-tablet-landscape", today: "2026-05-05", days: 31,
+              width: 1024, height: 768 }
+        ]
+    }
+
+    function test_calendarMonthLengthsAndResponsiveGeometry(data) {
+        var page = createHome(data.width, data.height,
+                              stateAt(data.today, 0, []))
+        page.calendarFirstDayOfWeek = 1
+        var calendar = findChild(page, "homeMonthCalendar")
+
+        compare(calendar.daysInMonth, data.days)
+        compare(calendar.calendarCells.length % 7, 0)
+        verify(calendar.calendarCells.length >= data.days)
+        verify(calendar.width > 0)
+        verify(calendar.width <= findChild(page, "homeStreakCard").width)
+        verify(calendar.height <= 210)
+    }
+
     function test_streakRefreshesAfterQuizAndSyncChanges() {
         var page = createHome(393, 852, stateFor(11, true))
         compare(page.canonicalCurrentStreak, 11)
