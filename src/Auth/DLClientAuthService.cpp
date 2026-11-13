@@ -51,7 +51,7 @@ QUrl DLClientAuthService::defaultApiBaseUrl()
         return QUrl(QString::fromUtf8(configured.trimmed()));
     }
 
-    return QUrl(QStringLiteral("http://192.168.178.75:8080"));
+    return QUrl(QStringLiteral("http://192.168.178.75:8080")); // TODO: Change it to the dynamic server handling on the open port
 }
 
 QString DLClientAuthService::stateName(StartupState state)

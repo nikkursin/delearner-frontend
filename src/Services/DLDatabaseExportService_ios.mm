@@ -36,7 +36,6 @@ UIViewController* topViewController()
     while (controller.presentedViewController) {
         controller = controller.presentedViewController;
     }
-
     return controller;
 }
 }
