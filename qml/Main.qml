@@ -1,56 +1,14 @@
-import Felgo
 import QtQuick
 import QtQuick.Window
-import "Pages"
-import "Helper"
 import "Components"
 import "Views"
 
-/*/////////////////////////////////////
-  NOTE:
-  Additional integration steps are needed to use Felgo Plugins, for example to add and link required libraries for Android and iOS.
-  Please follow the integration steps described in the plugin documentation of your chosen plugins:
-  - AdMob: https://felgo.com/doc/plugin-admob/
-
-  To open the documentation of a plugin item in Qt Creator, place your cursor on the item in your QML code and press F1.
-  This allows to view the properties, methods and signals of Felgo Plugins directly in Qt Creator.
-
-/////////////////////////////////////*/
-
-App {
-    // You get free licenseKeys from https://felgo.com/licenseKey
-    // With a licenseKey you can:
-    //  * Publish your games & apps for the app stores
-    //  * Remove the Felgo Splash Screen or set a custom one (available with the Pro Licenses)
-    //  * Add plugins to monetize, analyze & improve your apps (available with the Pro Licenses)
-    //licenseKey: "<generate one from https://felgo.com/licenseKey>"
-
-    // This item contains example code for the chosen Felgo Plugins
-    // It is hidden by default and will overlay the QML items below if shown
-
-
-    // PluginMainItem {
-    //     id: pluginMainItem
-    //     z: 1           // display the plugin example above other items in the QML code below
-    //     visible: false // set this to true to show the plugin example
-    // }
-
-    // NavigationStack {
-
-    //     DLAppPage {
-    //         title: qsTr("Main Page")
-
-    //         navigationBarHidden: true
-
-    //         Image {
-    //             source: "../assets/felgo-logo.png"
-    //             anchors.centerIn: parent
-    //         }
-    //     }
-
-    // }
-
+Window {
     id: app
+
+    title: qsTr("DELerner")
+    width: 393
+    height: 852
 
     readonly property bool manageMobileViewport: Qt.platform.os === "ios"
     readonly property bool landscapeOrientation: app.Screen.orientation === Qt.LandscapeOrientation
@@ -130,8 +88,8 @@ App {
            id: onboardingPage
 
            DLOnboardingPage {
-               safeAreaTop: Math.max(0, Number(NativeUtils.safeAreaInsets.top) || 0)
-               safeAreaBottom: Math.max(0, Number(NativeUtils.safeAreaInsets.bottom) || 0)
+               safeAreaTop: Math.max(0, Number(DLSafeArea.top) || 0)
+               safeAreaBottom: Math.max(0, Number(DLSafeArea.bottom) || 0)
                errorMessage: appStateManager.lastError
                onFinished: appStateManager.finishOnboarding()
            }
@@ -148,10 +106,10 @@ App {
            id: authPage
 
            DLAuthPage {
-               safeAreaTop: Math.max(0, Number(NativeUtils.safeAreaInsets.top) || 0)
-               safeAreaBottom: Math.max(0, Number(NativeUtils.safeAreaInsets.bottom) || 0)
-               safeAreaLeft: Math.max(0, Number(NativeUtils.safeAreaInsets.left) || 0)
-               safeAreaRight: Math.max(0, Number(NativeUtils.safeAreaInsets.right) || 0)
+               safeAreaTop: Math.max(0, Number(DLSafeArea.top) || 0)
+               safeAreaBottom: Math.max(0, Number(DLSafeArea.bottom) || 0)
+               safeAreaLeft: Math.max(0, Number(DLSafeArea.left) || 0)
+               safeAreaRight: Math.max(0, Number(DLSafeArea.right) || 0)
            }
        }
 

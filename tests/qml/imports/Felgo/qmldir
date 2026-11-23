@@ -1,2 +1,0 @@
-module Felgo
-singleton NativeUtils 1.0 NativeUtils.qml

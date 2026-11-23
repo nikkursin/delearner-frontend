@@ -1,6 +1,4 @@
-#include <QApplication>
-#include <FelgoApplication>
-
+#include <QGuiApplication>
 #include <QQmlApplicationEngine>
 
 #include <QScopedPointer>
@@ -13,20 +11,15 @@
 
 #include "Managers/DLAppStateManager.h"
 #include "Logging/DLLogging.h"
-
-// Uncomment this line to add Felgo Hot Reload and use hot reloading with your custom C++ code
-//#include <FelgoHotReload>
+#include "Platform/DLSafeArea.h"
 
 int main(int argc, char *argv[])
 {
     DLDiagnostics::configureMessagePattern();
-    QApplication app(argc, argv);
-
-    FelgoApplication felgo;
+    QGuiApplication app(argc, argv);
 
     QQmlApplicationEngine engine;
-    felgo.initialize(&engine);
-
+    DLSafeArea safeArea;
     QScopedPointer<DLAppStateManager> appStateManager(new DLAppStateManager());
     const QString dbPath =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
@@ -36,12 +29,16 @@ int main(int argc, char *argv[])
         "appStateManager",
         appStateManager.data()
         );
+    engine.rootContext()->setContextProperty("DLSafeArea", &safeArea);
 
-    felgo.setLicenseKey(PRODUCT_LICENSE_KEY);
-
-    felgo.setMainQmlFileName(QStringLiteral("qml/Main.qml"));
-
-    engine.load(QUrl(felgo.mainQmlFileName()));
+    QObject::connect(
+        &engine,
+        &QQmlApplicationEngine::objectCreationFailed,
+        &app,
+        [] { QCoreApplication::exit(EXIT_FAILURE); },
+        Qt::QueuedConnection
+        );
+    engine.loadFromModule("delearner", "Main");
 
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, appStateManager.data(), [appStateManager = appStateManager.data()](Qt::ApplicationState state) {
         appStateManager->setApplicationActive(state == Qt::ApplicationActive);

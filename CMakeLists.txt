@@ -9,27 +9,11 @@ if(IOS)
     enable_language(OBJCXX)
 endif()
 
-find_package(Felgo QUIET)
-
-
-# Project identifier and version
-# More information: https://felgo.com/doc/felgo-publishing/#project-configuration
+# Project identifier and version. Platform packaging tasks make these values
+# authoritative for Android and iOS.
 set(PRODUCT_IDENTIFIER "com.yourcompany.wizardEVAP.delearner")
 set(PRODUCT_VERSION_NAME "1.0.0")
 set(PRODUCT_VERSION_CODE 1)
-
-# Set either "test" or "publish" stage:
-set(PRODUCT_STAGE "test")
-
-# Optionally set a license key that is used instead of the license key from
-# main.qml file (App::licenseKey for your app or GameWindow::licenseKey for your game)
-# Only used for local builds and Felgo Cloud Builds (https://felgo.com/cloud-builds)
-# Not used if using Felgo Developer App
-set(PRODUCT_LICENSE_KEY "")
-
-# set(FELGO_PLUGINS
-#     admob
-# )
 
 # Find all QML/JS files for the QML compiler:
 file(GLOB_RECURSE QmlFiles CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} qml/*.qml qml/*.js)
@@ -37,10 +21,19 @@ file(GLOB_RECURSE QmlFiles CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR
 # Find all non-QML/JS files in the qml and assets folder to add as resources:
 file(GLOB_RECURSE AssetsFiles CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} assets/* qml/*)
 list(REMOVE_ITEM AssetsFiles ${QmlFiles})
-list(APPEND AssetsFiles assets/icons/sort_words_icon.svg)
 list(REMOVE_DUPLICATES AssetsFiles)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Network Sql)
+find_package(Qt6 REQUIRED COMPONENTS
+    Core
+    Gui
+    Network
+    Qml
+    Quick
+    QuickControls2
+    Sql
+    Svg
+)
+qt_standard_project_setup(REQUIRES 6.8)
 
 set(DELEARNER_BUILD_TESTS_DEFAULT ON)
 if(IOS)
@@ -51,11 +44,7 @@ if(DELEARNER_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
 endif()
 
-option(DELEARNER_BUILD_APP "Build the Felgo application target." ON)
-if(DELEARNER_BUILD_APP AND NOT Felgo_FOUND)
-    message(WARNING "Felgo was not found; disabling the application target and building tests/core only.")
-    set(DELEARNER_BUILD_APP OFF)
-endif()
+option(DELEARNER_BUILD_APP "Build the plain-Qt application target." ON)
 
 set(DELEARNER_CORE_SOURCES
     src/Auth/DLAuthSession.cpp
@@ -136,81 +125,57 @@ if(DELEARNER_BUILD_APP)
         main.cpp
         src/Managers/DLAppStateManager.cpp
         src/Managers/DLAppStateManager.h
+        src/Platform/DLSafeArea.cpp
+        src/Platform/DLSafeArea.h
         src/Services/DLDatabaseExportService.cpp
         src/Services/DLDatabaseExportService.h
-        ${QmlFiles}
-        ${AssetsFiles}
     )
 
     if(IOS)
         target_sources(delearner PRIVATE src/Services/DLDatabaseExportService_ios.mm)
     endif()
 
-    felgo_configure_executable(delearner)
-
     if(ANDROID)
-        # Felgo writes its Gradle properties into the deployment output only.
-        # Preserve them in the package source too, so recreating that output
-        # cannot replace the product/toolchain settings with Qt's defaults.
-        set(delearner_android_package_dir "${CMAKE_CURRENT_BINARY_DIR}/android-package-delearner")
-        file(GLOB_RECURSE delearner_android_files CONFIGURE_DEPENDS
-            RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/android" "android/*")
-        foreach(android_file IN LISTS delearner_android_files)
-            configure_file("android/${android_file}"
-                "${delearner_android_package_dir}/${android_file}" COPYONLY)
-        endforeach()
-        # Do not track the deployment output as a CMake input: androiddeployqt
-        # modifies it again when merging SDK properties.
-        file(READ "${felgo_android_out_build_dir}/gradle.properties" delearner_gradle_properties)
-        file(WRITE "${delearner_android_package_dir}/gradle.properties" "${delearner_gradle_properties}")
         set_property(TARGET delearner PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
-            "${delearner_android_package_dir}")
+            "${CMAKE_CURRENT_SOURCE_DIR}/android")
     endif()
 
-# Deploy resources to build folder/package directly
-# comment for publishing
-    deploy_resources("${QmlFiles};${AssetsFiles}")
-
-# Add QML files and resources to QML module to included them via QRC automatically:
     qt_add_qml_module(delearner
         URI delearner
         VERSION 1.0
-# uncomment for publishing:
+        OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/delearner"
         QML_FILES ${QmlFiles}
         RESOURCES ${AssetsFiles}
-        NO_RESOURCE_TARGET_PATH
     )
-
-# NOTE: for PUBLISHING, perform the following steps:
-# 1. comment the deploy_resources line above, to avoid shipping your qml files with the application (instead they get compiled to the app binary)
-# 2. uncomment the QML_FILES and RESOURCES above; this compiles your qml files and js files to the app binary and protects your source code
-# 3. change the setMainQmlFile() call in main.cpp to the one starting with "qrc:/" - this loads the qml files from the resources
-# for more details see the "Deployment Guides" in the Felgo Documentation
-
-# during development, use the deploy_resources because you then get shorter compilation times (the qml files do not need to be compiled to the binary but are just copied)
-# also, for quickest deployment on Desktop disable the "Shadow Build" option in Projects/Builds - you can then select "Run Without Deployment" from the Build menu in Qt Creator if you only changed QML files; this speeds up application start, because your app is not copied & re-compiled but just re-interpreted
 
     target_compile_definitions(delearner
         PRIVATE
             $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>)
 
-    target_link_libraries(delearner PRIVATE Felgo)
-    target_link_libraries(delearner PRIVATE Qt6::Core)
-    target_link_libraries(delearner PRIVATE Qt6::Network)
-    target_link_libraries(delearner PRIVATE Qt6::Sql)
-    target_link_libraries(delearner PRIVATE delearner_core)
+    target_link_libraries(delearner PRIVATE
+        delearner_core
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Network
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::QuickControls2
+        Qt6::Sql
+        Qt6::Svg
+    )
 
-    if(IOS AND CMAKE_OSX_SYSROOT MATCHES "iphonesimulator")
-        qt_import_plugins(delearner EXCLUDE Qt6::QFFmpegMediaPlugin)
+    if(APPLE)
+        set_target_properties(delearner PROPERTIES
+            MACOSX_BUNDLE TRUE
+            MACOSX_BUNDLE_BUNDLE_NAME "DELearner"
+            MACOSX_BUNDLE_EXECUTABLE_NAME delearner
+        )
     endif()
 
     if(IOS)
         target_link_libraries(delearner PRIVATE "-framework UIKit")
         set_target_properties(delearner PROPERTIES
-            MACOSX_BUNDLE TRUE
             MACOSX_BUNDLE_GUI_IDENTIFIER ${PRODUCT_IDENTIFIER}
-            MACOSX_BUNDLE_BUNDLE_NAME "DE Learner"
-            MACOSX_BUNDLE_EXECUTABLE_NAME delearner
         )
     endif()
 endif()
@@ -219,8 +184,3 @@ if(DELEARNER_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
-
-# uncomment this line to add Felgo Hot Reload and use hot reloading with your custom C++ code
-# for the remaining steps see here: https://felgo.com/custom-code-reload-app/
-# find_package(FelgoHotReload REQUIRED)
-# target_link_libraries(delearner PRIVATE FelgoHotReload)

@@ -10,10 +10,6 @@ if(NOT EXISTS "${BOTTOM_NAVIGATION_QML}")
     message(FATAL_ERROR "DLBottomNavigation.qml was not found: ${BOTTOM_NAVIGATION_QML}")
 endif()
 
-if(NOT EXISTS "${APP_CONFIG_JSON}")
-    message(FATAL_ERROR "Felgo application config was not found: ${APP_CONFIG_JSON}")
-endif()
-
 if(NOT EXISTS "${IOS_INFO_PLIST}")
     message(FATAL_ERROR "iOS application plist was not found: ${IOS_INFO_PLIST}")
 endif()
@@ -21,13 +17,7 @@ endif()
 file(READ "${MAIN_QML}" main_qml)
 file(READ "${APP_PAGE_QML}" app_page_qml)
 file(READ "${BOTTOM_NAVIGATION_QML}" bottom_navigation_qml)
-file(READ "${APP_CONFIG_JSON}" app_config_json)
 file(READ "${IOS_INFO_PLIST}" ios_info_plist)
-
-string(FIND "${app_config_json}" "\"orientation\": \"auto\"" auto_orientation_position)
-if(auto_orientation_position EQUAL -1)
-    message(FATAL_ERROR "Felgo application configuration does not allow viewport orientation changes")
-endif()
 
 foreach(required_orientation
         "UIInterfaceOrientationPortrait"
@@ -40,6 +30,7 @@ foreach(required_orientation
 endforeach()
 
 foreach(required_root_window_snippet
+        "Window {"
         "visibility: manageMobileViewport ? Window.FullScreen : Window.AutomaticVisibility"
         "app.Screen.orientation === Qt.LandscapeOrientation"
         "app.Screen.orientation === Qt.InvertedLandscapeOrientation"

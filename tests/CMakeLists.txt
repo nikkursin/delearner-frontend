@@ -50,6 +50,25 @@ target_link_libraries(TestAppStateAuthBootstrap
 
 add_test(NAME TestAppStateAuthBootstrap COMMAND TestAppStateAuthBootstrap)
 
+qt_add_executable(TestDLSafeArea
+    TestDLSafeArea.cpp
+    ../src/Platform/DLSafeArea.cpp
+    ../src/Platform/DLSafeArea.h
+)
+target_include_directories(TestDLSafeArea PRIVATE ../src)
+target_link_libraries(TestDLSafeArea PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME TestDLSafeArea COMMAND TestDLSafeArea)
+
+add_test(
+    NAME TestPlainQtRuntime
+    COMMAND "${CMAKE_COMMAND}"
+            -DROOT_CMAKE=${CMAKE_CURRENT_SOURCE_DIR}/../CMakeLists.txt
+            -DMAIN_CPP=${CMAKE_CURRENT_SOURCE_DIR}/../main.cpp
+            -DMAIN_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Main.qml
+            -DAPP_PAGE_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLAppPage.qml
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/TestPlainQtRuntime.cmake
+)
+
 add_test(
     NAME TestProductionSettingsUi
     COMMAND "${CMAKE_COMMAND}"
@@ -64,7 +83,6 @@ add_test(
             -DMAIN_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Main.qml
             -DAPP_PAGE_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLAppPage.qml
             -DBOTTOM_NAVIGATION_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Components/DLBottomNavigation.qml
-            -DAPP_CONFIG_JSON=${CMAKE_CURRENT_SOURCE_DIR}/../qml/config.json
             -DIOS_INFO_PLIST=${CMAKE_CURRENT_SOURCE_DIR}/../ios/Project-Info.plist
             -P ${CMAKE_CURRENT_SOURCE_DIR}/TestResponsiveNavigationUi.cmake
 )
@@ -155,7 +173,6 @@ else()
     message(WARNING "Root contract 2.0 Word/Group fixture is unavailable; TestV2WordGroupContractFixtures was not registered.")
 endif()
 
-# These components use standard Qt Quick controls and can be exercised without Felgo.
 find_program(DELEARNER_QMLTESTRUNNER qmltestrunner HINTS "${QT6_INSTALL_PREFIX}/bin")
 if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
     foreach(component IN ITEMS Onboarding SyncStatus AuthSyncPresentation WordEditor WordDetails Groups Words BottomNavigation)
@@ -168,7 +185,6 @@ if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
 
     add_test(NAME TestProfileUi
         COMMAND "${DELEARNER_QMLTESTRUNNER}"
-                -import "${CMAKE_CURRENT_SOURCE_DIR}/qml/imports"
                 -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_Profile.qml"
                 -platform offscreen)
     set_tests_properties(TestProfileUi PROPERTIES
@@ -176,7 +192,6 @@ if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
 
     add_test(NAME TestHomeUi
         COMMAND "${DELEARNER_QMLTESTRUNNER}"
-                -import "${CMAKE_CURRENT_SOURCE_DIR}/qml/imports"
                 -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_Home.qml"
                 -platform offscreen)
     set_tests_properties(TestHomeUi PROPERTIES
@@ -184,7 +199,6 @@ if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
 
     add_test(NAME TestResponsiveShellUi
         COMMAND "${DELEARNER_QMLTESTRUNNER}"
-                -import "${CMAKE_CURRENT_SOURCE_DIR}/qml/imports"
                 -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_ResponsiveShell.qml"
                 -platform offscreen)
     set_tests_properties(TestResponsiveShellUi PROPERTIES
