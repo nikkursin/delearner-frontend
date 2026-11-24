@@ -81,6 +81,19 @@ add_test(
 )
 
 add_test(
+    NAME TestIosPackaging
+    COMMAND "${CMAKE_COMMAND}"
+            -DROOT_CMAKE=${CMAKE_CURRENT_SOURCE_DIR}/../CMakeLists.txt
+            -DIOS_INFO_PLIST=${CMAKE_CURRENT_SOURCE_DIR}/../ios/Project-Info.plist
+            -DIOS_SAFE_AREA=${CMAKE_CURRENT_SOURCE_DIR}/../src/Platform/DLSafeArea_ios.mm
+            -DIOS_SHARE_SERVICE=${CMAKE_CURRENT_SOURCE_DIR}/../src/Services/DLDatabaseExportService_ios.mm
+            -DIOS_BUILD_SCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-ios.sh
+            -DAPP_ICON_CONTENTS=${CMAKE_CURRENT_SOURCE_DIR}/../ios/Assets.xcassets/AppIcon.appiconset/Contents.json
+            -DIOS_LAUNCH_SCREEN=${CMAKE_CURRENT_SOURCE_DIR}/../ios/Launch\ Screen.storyboard
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/TestIosPackaging.cmake
+)
+
+add_test(
     NAME TestProductionSettingsUi
     COMMAND "${CMAKE_COMMAND}"
             -DSETTINGS_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLSettingsPage.qml

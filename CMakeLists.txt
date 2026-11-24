@@ -132,7 +132,15 @@ if(DELEARNER_BUILD_APP)
     )
 
     if(IOS)
-        target_sources(delearner PRIVATE src/Services/DLDatabaseExportService_ios.mm)
+        target_sources(delearner PRIVATE
+            src/Platform/DLSafeArea_ios.mm
+            src/Services/DLDatabaseExportService_ios.mm
+            "${CMAKE_CURRENT_SOURCE_DIR}/ios/Assets.xcassets"
+        )
+        set_source_files_properties(
+            "${CMAKE_CURRENT_SOURCE_DIR}/ios/Assets.xcassets"
+            PROPERTIES MACOSX_PACKAGE_LOCATION Resources
+        )
     endif()
 
     if(ANDROID)
@@ -189,7 +197,7 @@ if(DELEARNER_BUILD_APP)
     if(APPLE)
         set_target_properties(delearner PROPERTIES
             MACOSX_BUNDLE TRUE
-            MACOSX_BUNDLE_BUNDLE_NAME "DELearner"
+            MACOSX_BUNDLE_BUNDLE_NAME "DELerner"
             MACOSX_BUNDLE_EXECUTABLE_NAME delearner
         )
     endif()
@@ -197,7 +205,18 @@ if(DELEARNER_BUILD_APP)
     if(IOS)
         target_link_libraries(delearner PRIVATE "-framework UIKit")
         set_target_properties(delearner PROPERTIES
-            MACOSX_BUNDLE_GUI_IDENTIFIER ${PRODUCT_IDENTIFIER}
+            MACOSX_BUNDLE_GUI_IDENTIFIER "${PRODUCT_IDENTIFIER}"
+            MACOSX_BUNDLE_INFO_PLIST
+                "${CMAKE_CURRENT_SOURCE_DIR}/ios/Project-Info.plist"
+            MACOSX_BUNDLE_SHORT_VERSION_STRING "${PRODUCT_VERSION_NAME}"
+            MACOSX_BUNDLE_BUNDLE_VERSION "${PRODUCT_VERSION_CODE}"
+            QT_IOS_LAUNCH_SCREEN
+                "${CMAKE_CURRENT_SOURCE_DIR}/ios/Launch Screen.storyboard"
+            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${PRODUCT_IDENTIFIER}"
+            XCODE_ATTRIBUTE_MARKETING_VERSION "${PRODUCT_VERSION_NAME}"
+            XCODE_ATTRIBUTE_CURRENT_PROJECT_VERSION "${PRODUCT_VERSION_CODE}"
+            XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+            XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon"
         )
     endif()
 endif()

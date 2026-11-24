@@ -11,6 +11,8 @@
 #include <QWindow>
 #include <QtCore/qcoreapplication_platform.h>
 #include <jni.h>
+#elif defined(Q_OS_IOS)
+void DLInstallIosSafeAreaObserver(DLSafeArea* safeArea);
 #endif
 
 namespace {
@@ -51,6 +53,8 @@ DLSafeArea::DLSafeArea(QObject* parent)
 #if defined(Q_OS_ANDROID)
     androidSafeArea = this;
     requestAndroidInsets();
+#elif defined(Q_OS_IOS)
+    DLInstallIosSafeAreaObserver(this);
 #endif
 }
 
