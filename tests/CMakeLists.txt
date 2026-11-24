@@ -70,6 +70,17 @@ add_test(
 )
 
 add_test(
+    NAME TestAndroidPackaging
+    COMMAND "${CMAKE_COMMAND}"
+            -DROOT_CMAKE=${CMAKE_CURRENT_SOURCE_DIR}/../CMakeLists.txt
+            -DANDROID_MANIFEST=${CMAKE_CURRENT_SOURCE_DIR}/../android/AndroidManifest.xml
+            -DANDROID_GRADLE=${CMAKE_CURRENT_SOURCE_DIR}/../android/build.gradle
+            -DANDROID_ACTIVITY=${CMAKE_CURRENT_SOURCE_DIR}/../android/src/com/delearner/app/DLQtActivity.java
+            -DANDROID_BUILD_SCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-android.sh
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/TestAndroidPackaging.cmake
+)
+
+add_test(
     NAME TestProductionSettingsUi
     COMMAND "${CMAKE_COMMAND}"
             -DSETTINGS_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLSettingsPage.qml

@@ -11,6 +11,7 @@ Window {
     height: 852
 
     readonly property bool manageMobileViewport: Qt.platform.os === "ios"
+                                                   || Qt.platform.os === "android"
     readonly property bool landscapeOrientation: app.Screen.orientation === Qt.LandscapeOrientation
                                                    || app.Screen.orientation === Qt.InvertedLandscapeOrientation
     readonly property real mobileViewportWidth: landscapeOrientation

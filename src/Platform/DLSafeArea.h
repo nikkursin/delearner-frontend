@@ -19,6 +19,8 @@ public:
     qreal left() const;
 
     void setInsets(qreal top, qreal right, qreal bottom, qreal left);
+    void setInsetsFromPixels(int top, int right, int bottom, int left,
+                             qreal devicePixelRatio);
 
 signals:
     void insetsChanged();

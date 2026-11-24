@@ -9,6 +9,7 @@ class TestDLSafeArea : public QObject
 private slots:
     void desktopInsetsStartAtZero();
     void updatesAreNormalizedAndObservable();
+    void convertsNativePixelsToLogicalCoordinates();
 };
 
 void TestDLSafeArea::desktopInsetsStartAtZero()
@@ -36,6 +37,24 @@ void TestDLSafeArea::updatesAreNormalizedAndObservable()
 
     safeArea.setInsets(59.0, 10.0, 34.0, 0.0);
     QCOMPARE(changedSpy.count(), 1);
+}
+
+void TestDLSafeArea::convertsNativePixelsToLogicalCoordinates()
+{
+    DLSafeArea safeArea;
+
+    safeArea.setInsetsFromPixels(120, 24, 66, 12, 3.0);
+
+    QCOMPARE(safeArea.top(), 40.0);
+    QCOMPARE(safeArea.right(), 8.0);
+    QCOMPARE(safeArea.bottom(), 22.0);
+    QCOMPARE(safeArea.left(), 4.0);
+
+    safeArea.setInsetsFromPixels(10, 20, 30, 40, 0.0);
+    QCOMPARE(safeArea.top(), 10.0);
+    QCOMPARE(safeArea.right(), 20.0);
+    QCOMPARE(safeArea.bottom(), 30.0);
+    QCOMPARE(safeArea.left(), 40.0);
 }
 
 QTEST_MAIN(TestDLSafeArea)

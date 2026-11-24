@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(delearner VERSION 0.1 LANGUAGES CXX)
+project(delearner VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,7 +11,7 @@ endif()
 
 # Project identifier and version. Platform packaging tasks make these values
 # authoritative for Android and iOS.
-set(PRODUCT_IDENTIFIER "com.yourcompany.wizardEVAP.delearner")
+set(PRODUCT_IDENTIFIER "com.delearner.app")
 set(PRODUCT_VERSION_NAME "1.0.0")
 set(PRODUCT_VERSION_CODE 1)
 
@@ -136,8 +136,30 @@ if(DELEARNER_BUILD_APP)
     endif()
 
     if(ANDROID)
+        set(DELEARNER_ANDROID_OPENSSL_ROOT "" CACHE PATH
+            "Directory containing arm64-v8a/libcrypto_3.so and libssl_3.so")
+        set(DELEARNER_ANDROID_OPENSSL_LIB_DIR
+            "${DELEARNER_ANDROID_OPENSSL_ROOT}/arm64-v8a")
+        set(DELEARNER_ANDROID_OPENSSL_LIBS
+            "${DELEARNER_ANDROID_OPENSSL_LIB_DIR}/libcrypto_3.so"
+            "${DELEARNER_ANDROID_OPENSSL_LIB_DIR}/libssl_3.so")
+        foreach(openssl_lib IN LISTS DELEARNER_ANDROID_OPENSSL_LIBS)
+            if(NOT EXISTS "${openssl_lib}")
+                message(FATAL_ERROR
+                    "Android requires the pinned OpenSSL libraries; missing ${openssl_lib}")
+            endif()
+        endforeach()
+
         set_property(TARGET delearner PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
             "${CMAKE_CURRENT_SOURCE_DIR}/android")
+        set_target_properties(delearner PROPERTIES
+            QT_ANDROID_PACKAGE_NAME "${PRODUCT_IDENTIFIER}"
+            QT_ANDROID_VERSION_CODE "${PRODUCT_VERSION_CODE}"
+            QT_ANDROID_VERSION_NAME "${PRODUCT_VERSION_NAME}"
+            QT_ANDROID_MIN_SDK_VERSION 28
+            QT_ANDROID_TARGET_SDK_VERSION 35
+            QT_ANDROID_EXTRA_LIBS "${DELEARNER_ANDROID_OPENSSL_LIBS}"
+        )
     endif()
 
     qt_add_qml_module(delearner
