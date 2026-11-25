@@ -160,7 +160,9 @@ TestCase {
         var list = createTemporaryObject(listComponent, tests)
         tryCompare(list, "loading", false)
         compare(list.groupNamesFor(appStateManager.storedWords[0]), ["Home", "Daily", "Travel", "Course"])
-        mouseClick(findChild(list, "wordRow_2"), 20, 20)
+        var row = findChild(list, "wordRow_2")
+        tryCompare(row, "width", list.width)
+        mouseClick(row, 20, 20)
         compare(appStateManager.destination, "details:2")
 
         list.setSortMode("az")
@@ -176,6 +178,7 @@ TestCase {
         var list = createTemporaryObject(listComponent, tests)
         tryCompare(list, "loading", false)
         var row = findChild(list, "wordRow_1")
+        tryCompare(row, "width", list.width)
         mouseDrag(row, row.width - 20, row.height / 2, -90, 0, Qt.LeftButton)
         tryVerify(function() { return row.swipe.position < 0 })
         var deleteAction = findChild(list, "deleteWord_1")
@@ -204,6 +207,7 @@ TestCase {
         var list = createTemporaryObject(listComponent, tests)
         tryCompare(list, "loading", false)
         var row = findChild(list, "wordRow_1")
+        tryCompare(row, "width", list.width)
 
         mouseDrag(row, row.width / 2, row.height - 8, 2, -56, Qt.LeftButton)
 

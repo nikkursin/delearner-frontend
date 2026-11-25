@@ -400,14 +400,13 @@ ColumnLayout {
         spacing: 8
         Repeater {
             model: root.filteredWords
-            SwipeDelegate {
+            DLSwipeWordCard {
                 id: wordRow
                 required property var modelData
                 objectName: "wordRow_" + modelData.id
                 Layout.fillWidth: true
                 Layout.preferredHeight: 72
-                padding: 0
-                clip: true
+                cornerRadius: 20
                 onClicked: root.manager.openWordDetails(modelData.id)
                 swipe.right: Button {
                     id: deleteAction
@@ -415,6 +414,8 @@ ColumnLayout {
                     anchors.right: parent.right
                     width: 64
                     height: wordRow.height
+                    opacity: wordRow.swipe.position < 0 ? 1 : 0
+                    leftInset: -wordRow.cornerRadius
                     text: "⌫"
                     Accessible.name: "Delete " + wordRow.modelData.german_word
                     onClicked: {
@@ -428,10 +429,14 @@ ColumnLayout {
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
-                    background: Rectangle { color: root.red; radius: 18 }
+                    background: Rectangle {
+                        color: root.red
+                        topRightRadius: wordRow.cornerRadius
+                        bottomRightRadius: wordRow.cornerRadius
+                    }
                 }
                 contentItem: Rectangle {
-                    radius: 20
+                    radius: wordRow.cornerRadius
                     color: root.surface
                     RowLayout {
                         anchors.fill: parent

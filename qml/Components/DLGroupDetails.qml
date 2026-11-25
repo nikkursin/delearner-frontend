@@ -294,14 +294,13 @@ ColumnLayout {
         Repeater {
             model: root.words
 
-            SwipeDelegate {
+            DLSwipeWordCard {
                 id: wordRow
                 required property var modelData
                 objectName: "groupWord_" + modelData.id
                 Layout.fillWidth: true
                 Layout.preferredHeight: 72
-                padding: 0
-                clip: true
+                cornerRadius: 22
 
                 onClicked: appStateManager.openWordDetails(modelData.id)
 
@@ -309,11 +308,13 @@ ColumnLayout {
                     anchors.right: parent.right
                     width: 116
                     height: wordRow.height
+                    opacity: wordRow.swipe.position < 0 ? 1 : 0
 
                     Button {
                         objectName: "moveWord_" + wordRow.modelData.id
                         width: 58
                         height: parent.height
+                        leftInset: -wordRow.cornerRadius
                         text: "⇥"
                         Accessible.name: "Move " + wordRow.modelData.german_word + " to another group"
                         onClicked: {
@@ -334,12 +335,16 @@ ColumnLayout {
                             root.requestRemove(wordRow.modelData)
                         }
                         contentItem: Text { text: parent.text; color: "white"; font.pixelSize: 24; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                        background: Rectangle { color: "#dc3545" }
+                        background: Rectangle {
+                            color: "#dc3545"
+                            topRightRadius: wordRow.cornerRadius
+                            bottomRightRadius: wordRow.cornerRadius
+                        }
                     }
                 }
 
                 contentItem: Rectangle {
-                    radius: 22
+                    radius: wordRow.cornerRadius
                     color: "white"
 
                     RowLayout {
@@ -394,8 +399,6 @@ ColumnLayout {
                         }
                     }
                 }
-
-                background: Rectangle { color: "transparent" }
             }
         }
     }

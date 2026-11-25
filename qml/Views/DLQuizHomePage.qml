@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../Components"
 
 DLAppPage {
     id: root
@@ -287,21 +288,23 @@ DLAppPage {
 
         Repeater {
             model: root.homeData.words || []
-            delegate: SwipeDelegate {
+            delegate: DLSwipeWordCard {
                 id: wordRow
                 required property var modelData
 
                 objectName: "quizWord_" + modelData.id
                 Layout.fillWidth: true
                 Layout.preferredHeight: 56
-                padding: 0
-                clip: true
+                cornerRadius: 17
 
                 swipe.right: Button {
                     id: clearAction
                     objectName: "clearScore_" + wordRow.modelData.id
+                    anchors.right: parent.right
                     width: 88
                     height: wordRow.height
+                    opacity: wordRow.swipe.position < 0 ? 1 : 0
+                    leftInset: -wordRow.cornerRadius
                     padding: 0
                     text: "Clear\nScore"
                     Accessible.name: "Clear score for " + wordRow.modelData.german_word
@@ -316,11 +319,15 @@ DLAppPage {
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
-                    background: Rectangle { color: "#dd3543"; radius: 17 }
+                    background: Rectangle {
+                        color: "#dd3543"
+                        topRightRadius: wordRow.cornerRadius
+                        bottomRightRadius: wordRow.cornerRadius
+                    }
                 }
 
                 contentItem: Rectangle {
-                    radius: 17
+                    radius: wordRow.cornerRadius
                     color: root.panel
                     RowLayout {
                         anchors.fill: parent

@@ -212,6 +212,14 @@ if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
             ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic")
     endforeach()
 
+    # The iOS style sets its own horizontal delegate padding and background.
+    add_test(NAME TestSwipeWordCardsUi
+        COMMAND "${DELEARNER_QMLTESTRUNNER}"
+                -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_SwipeWordCards.qml"
+                -platform offscreen)
+    set_tests_properties(TestSwipeWordCardsUi PROPERTIES
+        ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=iOS")
+
     add_test(NAME TestProfileUi
         COMMAND "${DELEARNER_QMLTESTRUNNER}"
                 -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_Profile.qml"
