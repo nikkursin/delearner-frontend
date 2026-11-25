@@ -394,12 +394,15 @@ ColumnLayout {
     }
 
     ColumnLayout {
+        id: wordCards
         objectName: "wordCards"
+        property DLSwipeWordCard activeSwipeRow: null
         visible: !root.loading && root.loaded && root.filteredWords.length > 0
         Layout.fillWidth: true
         spacing: 8
         Repeater {
             model: root.filteredWords
+            onItemRemoved: (index, item) => item.resetSwipe()
             DLSwipeWordCard {
                 id: wordRow
                 required property var modelData
@@ -407,19 +410,17 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 72
                 cornerRadius: 20
+                actionWidth: 64
+                swipeList: wordCards
                 onClicked: root.manager.openWordDetails(modelData.id)
-                swipe.right: Button {
+                actions: Button {
                     id: deleteAction
                     objectName: "deleteWord_" + wordRow.modelData.id
-                    anchors.right: parent.right
-                    width: 64
-                    height: wordRow.height
-                    opacity: wordRow.swipe.position < 0 ? 1 : 0
                     leftInset: -wordRow.cornerRadius
                     text: "⌫"
                     Accessible.name: "Delete " + wordRow.modelData.german_word
                     onClicked: {
-                        wordRow.swipe.close()
+                        wordRow.settleSwipe(false)
                         root.requestDelete(wordRow.modelData)
                     }
                     contentItem: Label {

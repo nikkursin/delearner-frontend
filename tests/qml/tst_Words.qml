@@ -180,7 +180,7 @@ TestCase {
         var row = findChild(list, "wordRow_1")
         tryCompare(row, "width", list.width)
         mouseDrag(row, row.width - 20, row.height / 2, -90, 0, Qt.LeftButton)
-        tryVerify(function() { return row.swipe.position < 0 })
+        tryCompare(row, "swipeOffset", -row.actionWidth)
         var deleteAction = findChild(list, "deleteWord_1")
         verify(deleteAction.mapToItem(row, 0, 0).x >= row.width - deleteAction.width - 1)
         verify(deleteAction.mapToItem(row, deleteAction.width, 0).x <= row.width + 1)
@@ -211,7 +211,7 @@ TestCase {
 
         mouseDrag(row, row.width / 2, row.height - 8, 2, -56, Qt.LeftButton)
 
-        compare(row.swipe.position, 0)
+        compare(row.swipeOffset, 0)
         compare(appStateManager.deleted.length, 0)
     }
 

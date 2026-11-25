@@ -286,13 +286,16 @@ ColumnLayout {
     }
 
     ColumnLayout {
+        id: wordCards
         objectName: "groupWords"
+        property DLSwipeWordCard activeSwipeRow: null
         visible: root.loaded && root.words.length > 0
         Layout.fillWidth: true
         spacing: 9
 
         Repeater {
             model: root.words
+            onItemRemoved: (index, item) => item.resetSwipe()
 
             DLSwipeWordCard {
                 id: wordRow
@@ -301,24 +304,21 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 72
                 cornerRadius: 22
+                actionWidth: 116
+                swipeList: wordCards
 
                 onClicked: appStateManager.openWordDetails(modelData.id)
 
-                swipe.right: Row {
-                    anchors.right: parent.right
-                    width: 116
-                    height: wordRow.height
-                    opacity: wordRow.swipe.position < 0 ? 1 : 0
-
+                actions: Row {
                     Button {
                         objectName: "moveWord_" + wordRow.modelData.id
-                        width: 58
+                        width: wordRow.actionWidth / 2
                         height: parent.height
                         leftInset: -wordRow.cornerRadius
                         text: "⇥"
                         Accessible.name: "Move " + wordRow.modelData.german_word + " to another group"
                         onClicked: {
-                            wordRow.swipe.close()
+                            wordRow.settleSwipe(false)
                             root.requestMove(wordRow.modelData)
                         }
                         contentItem: Text { text: parent.text; color: "#666666"; font.pixelSize: 24; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
@@ -326,12 +326,12 @@ ColumnLayout {
                     }
                     Button {
                         objectName: "removeWord_" + wordRow.modelData.id
-                        width: 58
+                        width: wordRow.actionWidth / 2
                         height: parent.height
                         text: "⌫"
                         Accessible.name: "Remove " + wordRow.modelData.german_word + " from group"
                         onClicked: {
-                            wordRow.swipe.close()
+                            wordRow.settleSwipe(false)
                             root.requestRemove(wordRow.modelData)
                         }
                         contentItem: Text { text: parent.text; color: "white"; font.pixelSize: 24; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }

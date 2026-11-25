@@ -178,7 +178,7 @@ TestCase {
         var row = findChild(details, "groupWord_w1")
         verify(row !== null)
         mouseDrag(row, row.width - 20, row.height / 2, -100, 0, Qt.LeftButton)
-        tryVerify(function() { return row.swipe.position < 0 })
+        tryCompare(row, "swipeOffset", -row.actionWidth)
         var moveAction = findChild(details, "moveWord_w1")
         var removeAction = findChild(details, "removeWord_w1")
         verify(moveAction.mapToItem(row, 0, 0).x >= row.width - moveAction.width - removeAction.width - 1)
@@ -192,7 +192,7 @@ TestCase {
 
         mouseDrag(row, row.width / 2, row.height - 8, 2, -56, Qt.LeftButton)
 
-        compare(row.swipe.position, 0)
+        compare(row.swipeOffset, 0)
         compare(appStateManager.saved, [])
     }
     function test_groupDetailsMembershipActionsPreserveOtherGroups() {

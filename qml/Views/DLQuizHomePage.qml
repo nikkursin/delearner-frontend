@@ -282,12 +282,15 @@ DLAppPage {
     }
 
     ColumnLayout {
+        id: wordCards
+        property DLSwipeWordCard activeSwipeRow: null
         visible: (root.homeData.words || []).length > 0
         Layout.fillWidth: true
         spacing: 7
 
         Repeater {
             model: root.homeData.words || []
+            onItemRemoved: (index, item) => item.resetSwipe()
             delegate: DLSwipeWordCard {
                 id: wordRow
                 required property var modelData
@@ -296,20 +299,18 @@ DLAppPage {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 56
                 cornerRadius: 17
+                actionWidth: 88
+                swipeList: wordCards
 
-                swipe.right: Button {
+                actions: Button {
                     id: clearAction
                     objectName: "clearScore_" + wordRow.modelData.id
-                    anchors.right: parent.right
-                    width: 88
-                    height: wordRow.height
-                    opacity: wordRow.swipe.position < 0 ? 1 : 0
                     leftInset: -wordRow.cornerRadius
                     padding: 0
                     text: "Clear\nScore"
                     Accessible.name: "Clear score for " + wordRow.modelData.german_word
                     onClicked: {
-                        wordRow.swipe.close()
+                        wordRow.settleSwipe(false)
                         root.clearScore(wordRow.modelData.id)
                     }
                     contentItem: Text {
