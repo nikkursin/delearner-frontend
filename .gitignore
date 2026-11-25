@@ -3,4 +3,4 @@ build-ios/*
 build-android/*
 build-tests/*
 android/*
-CMakeLists.txt.users
+CMakeLists.txt.user*

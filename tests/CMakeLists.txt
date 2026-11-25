@@ -94,6 +94,11 @@ add_test(
 )
 
 add_test(
+    NAME TestActiveDependencyAudit
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test_active_dependency_audit.sh
+)
+
+add_test(
     NAME TestProductionSettingsUi
     COMMAND "${CMAKE_COMMAND}"
             -DSETTINGS_QML=${CMAKE_CURRENT_SOURCE_DIR}/../qml/Views/DLSettingsPage.qml

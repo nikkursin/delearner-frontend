@@ -19,8 +19,7 @@ utility and does not enqueue imported data for upload. Neither operation is an
 account-transfer or multi-device synchronization API. The automated round trips
 use the current SQLite schema and do not promise arbitrary legacy-file support.
 
-`TestAppStateAuthBootstrap` exercises these actual entry points without QML,
-Felgo or an OS share sheet:
+`TestAppStateAuthBootstrap` calls the C++ entry points directly:
 
 - `internalExportReplaceRestoresDatabaseState`: exports an open database,
   restores it after mutation, and compares every table before and after reopen,
