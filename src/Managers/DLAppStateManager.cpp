@@ -5,6 +5,11 @@
 #include <QFileInfo>
 #include <QUrl>
 #include <QSettings>
+#include <QSaveFile>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QUuid>
 
 #include "Auth/DLClientAuthService.h"
 #include "Auth/DLRegistrationValidator.h"
@@ -16,6 +21,30 @@
 #include "DLQuizService.h"
 #include "Sync/DLSyncCoordinator.h"
 #include "DLWordService.h"
+
+namespace {
+// Use the same private snapshot for validation and import, even if the source changes.
+bool copyAccountBackup(const QString& source, const QString& snapshot, const QString& userId)
+{
+    if (!QFile::copy(source, snapshot)) {
+        return false;
+    }
+    const QString connection = QUuid::createUuid().toString();
+    bool matches = false;
+    {
+        auto backup = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        backup.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
+        backup.setDatabaseName(snapshot);
+        if (backup.open()) {
+            QSqlQuery owner(backup);
+            matches = owner.exec(QStringLiteral("SELECT user_id FROM local_account WHERE id=1"))
+                && owner.next() && owner.value(0).toString() == userId;
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+    return matches;
+}
+}
 
 DLAppStateManager::DLAppStateManager(QObject *parent)
     : QObject{parent}
@@ -48,8 +77,26 @@ void DLAppStateManager::init(const QString& databasePath, const QUrl& apiOrigin)
     const QString authSessionPath = QStringLiteral("%1.auth.json").arg(databasePath);
     m_authService = std::make_unique<DLClientAuthService>(authSessionPath, m_apiOrigin);
     const bool hasLocalDatabase = QFileInfo::exists(m_databasePath);
-    m_adoptExistingLocalStateAfterAuthentication =
-        hasLocalDatabase && !m_authService->hasPriorSuccessfulAuthentication();
+    m_syncCoordinator.reset();
+    auto& database = DLDatabaseManager::instance();
+    database.clearSyncContext();
+    database.closeDatabase();
+    m_authService->setLocalAccountCheck([this](const QString& userId) {
+        auto& db = DLDatabaseManager::instance();
+        if (!QFileInfo::exists(m_databasePath)) {
+            return QString();
+        }
+        const bool alreadyOpen = db.databasePath() == m_databasePath;
+        const bool verified = db.openDatabase(m_databasePath) && db.verifyOrBindAccount(userId);
+        const QString error = db.lastError();
+        if (!alreadyOpen) {
+            db.closeDatabase();
+        }
+        if (verified) {
+            return QString();
+        }
+        return error.isEmpty() ? tr("Could not verify local data ownership.") : error;
+    });
     connect(m_authService.get(), &DLClientAuthService::authSucceeded, this, [this]() {
         qCInfo(dlAuth) << "authenticated_startup_auth_result" << "success=1";
         if (m_recoveryInProgress) {
@@ -73,18 +120,6 @@ void DLAppStateManager::init(const QString& databasePath, const QUrl& apiOrigin)
             setAuthState(QStringLiteral("authentication_required"));
             navigateTo(AuthPage);
             return;
-        }
-        if (m_adoptExistingLocalStateAfterAuthentication) {
-            if (!DLDatabaseManager::instance().stageExistingSyncableStateForInitialSync()) {
-                qCWarning(dlSync).noquote() << "authenticated_startup_terminal_failure"
-                                            << "phase=stage_existing_local_state"
-                                            << "technical_error=" + DLDatabaseManager::instance().lastError();
-                setAuthBusy(false);
-                setLastError(DLDatabaseManager::instance().lastError());
-                navigateTo(AddEditWordPage);
-                return;
-            }
-            m_adoptExistingLocalStateAfterAuthentication = false;
         }
         enterFreeCoreAfterAuthenticatedStartup(true);
     });
@@ -177,16 +212,25 @@ bool DLAppStateManager::finishOnboarding()
 
 bool DLAppStateManager::openFreeCore()
 {
-    if (m_authService && m_authService->hasRegisteredDevice()) {
-        DLDatabaseManager::instance().setSyncContext(m_authService->userId(), m_authService->deviceId());
-    } else {
-        DLDatabaseManager::instance().clearSyncContext();
-    }
-
-    if (!DLDatabaseManager::instance().openDatabase(m_databasePath)) {
-        setLastError(DLDatabaseManager::instance().lastError());
-        qCCritical(dlApp) << "App initialization failed:" << m_lastError;
+    auto& database = DLDatabaseManager::instance();
+    const bool opened = database.openDatabase(m_databasePath);
+    if (!opened || !database.verifyOrBindAccount(m_authService->userId())) {
+        const QString error = database.lastError();
+        m_syncCoordinator.reset();
+        database.clearSyncContext();
+        database.closeDatabase();
+        if (opened && !m_authService->clearSessionSidecar()) {
+            qCWarning(dlAuth) << "local_session_sidecar_cleanup_failed";
+        }
+        setLastError(error);
+        setAuthState(QStringLiteral("authentication_required"));
+        navigateTo(AuthPage);
         return false;
+    }
+    if (m_authService->hasRegisteredDevice()) {
+        database.setSyncContext(m_authService->userId(), m_authService->deviceId());
+    } else {
+        database.clearSyncContext();
     }
 
     m_syncCoordinator.reset();
@@ -462,6 +506,9 @@ void DLAppStateManager::beginReauthentication()
 
 bool DLAppStateManager::signOut()
 {
+    if (!requireOpenAccountDatabase()) {
+        return false;
+    }
     if (!m_authService || m_authBusy || syncBusy()) {
         setLastError(tr("Wait for the current account operation to finish before signing out."));
         return false;
@@ -532,7 +579,6 @@ bool DLAppStateManager::completeLocalSignOut()
     m_syncRequestedDuringCycle = false;
     m_freshInstallBootstrapInProgress = false;
     m_freshInstallBootstrapCreatedDatabase = false;
-    m_adoptExistingLocalStateAfterAuthentication = false;
     m_recoveryInProgress = false;
     setAuthBusy(false);
     setAuthState(QStringLiteral("authentication_required"));
@@ -837,8 +883,20 @@ bool DLAppStateManager::commitWordGroupMemberships(const QString& wordSyncId, co
     return success;
 }
 
+bool DLAppStateManager::requireOpenAccountDatabase()
+{
+    if (!m_databasePath.isEmpty() && DLDatabaseManager::instance().databasePath() == m_databasePath) {
+        return true;
+    }
+    setLastError(tr("Sign in to the local account first."));
+    return false;
+}
+
 bool DLAppStateManager::exportVocabularyDatabase()
 {
+    if (!requireOpenAccountDatabase()) {
+        return false;
+    }
     QString exportedPath;
     QString error;
     const bool success = DLDatabaseExportService().exportVocabularyDatabase(m_databasePath, &exportedPath, &error);
@@ -848,6 +906,9 @@ bool DLAppStateManager::exportVocabularyDatabase()
 
 bool DLAppStateManager::exportDatabase(const QString& targetPath)
 {
+    if (!requireOpenAccountDatabase()) {
+        return false;
+    }
     const QString destinationPath = localPathFromUrlOrPath(targetPath);
     if (destinationPath.isEmpty()) {
         setLastError(QStringLiteral("Choose a destination file."));
@@ -863,6 +924,9 @@ bool DLAppStateManager::exportDatabase(const QString& targetPath)
 
 bool DLAppStateManager::importDatabaseReplace(const QString& sourcePath)
 {
+    if (!requireOpenAccountDatabase()) {
+        return false;
+    }
     const QString importPath = localPathFromUrlOrPath(sourcePath);
     if (importPath.isEmpty()) {
         setLastError(QStringLiteral("Choose a database file to import."));
@@ -883,25 +947,38 @@ bool DLAppStateManager::importDatabaseReplace(const QString& sourcePath)
         return false;
     }
 
-    qCInfo(dlApp) << "Replacing database from import";
-    DLDatabaseManager::instance().closeDatabase();
-
-    bool success = true;
-    const QFileInfo currentInfo(m_databasePath);
-    if (currentInfo.exists() && !QFile::remove(currentInfo.absoluteFilePath())) {
-        setLastError(QStringLiteral("Unable to replace the current database."));
-        success = false;
-    } else if (!QFile::copy(importInfo.absoluteFilePath(), currentInfo.absoluteFilePath())) {
-        setLastError(QStringLiteral("Unable to copy imported database."));
-        success = false;
-    }
-
-    if (!DLDatabaseManager::instance().openDatabase(m_databasePath)) {
-        setLastError(DLDatabaseManager::instance().lastError());
+    QTemporaryDir directory;
+    const QString snapshot = directory.filePath(QStringLiteral("backup.sqlite"));
+    if (!directory.isValid() || !copyAccountBackup(importPath, snapshot, m_authService->userId())) {
+        setLastError(tr("Choose a backup belonging to this account."));
         return false;
     }
 
-    if (!success) {
+    QFile source(snapshot);
+    QSaveFile replacement(m_databasePath);
+    if (!source.open(QIODevice::ReadOnly) || !replacement.open(QIODevice::WriteOnly)) {
+        setLastError(tr("Unable to prepare database replacement."));
+        return false;
+    }
+    while (!source.atEnd()) {
+        const QByteArray chunk = source.read(64 * 1024);
+        if (chunk.isEmpty() || replacement.write(chunk) != chunk.size()) {
+            setLastError(tr("Unable to copy imported database."));
+            return false;
+        }
+    }
+
+    auto& database = DLDatabaseManager::instance();
+    database.closeDatabase();
+    const bool replaced = replacement.commit();
+    if (!database.openDatabase(m_databasePath) || !database.verifyOrBindAccount(m_authService->userId())) {
+        setLastError(database.lastError());
+        database.closeDatabase();
+        database.clearSyncContext();
+        return false;
+    }
+    if (!replaced) {
+        setLastError(tr("Unable to replace the current database."));
         return false;
     }
 
@@ -915,6 +992,9 @@ bool DLAppStateManager::importDatabaseReplace(const QString& sourcePath)
 
 bool DLAppStateManager::importDatabaseMerge(const QString& sourcePath)
 {
+    if (!requireOpenAccountDatabase()) {
+        return false;
+    }
     const QString importPath = localPathFromUrlOrPath(sourcePath);
     if (importPath.isEmpty()) {
         setLastError(QStringLiteral("Choose a database file to merge."));
@@ -922,7 +1002,17 @@ bool DLAppStateManager::importDatabaseMerge(const QString& sourcePath)
         return false;
     }
 
-    const bool success = DLDatabaseManager::instance().importDatabaseMerge(importPath);
+    if (QFileInfo(importPath) == QFileInfo(m_databasePath)) {
+        setLastError(tr("Choose a different database file to merge."));
+        return false;
+    }
+    QTemporaryDir directory;
+    const QString snapshot = directory.filePath(QStringLiteral("backup.sqlite"));
+    if (!directory.isValid() || !copyAccountBackup(importPath, snapshot, m_authService->userId())) {
+        setLastError(tr("Choose a backup belonging to this account."));
+        return false;
+    }
+    const bool success = DLDatabaseManager::instance().importDatabaseMerge(snapshot);
     setLastError(success ? QString() : DLDatabaseManager::instance().lastError());
     if (success) {
         emit wordsChanged();

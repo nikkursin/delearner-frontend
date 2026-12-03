@@ -373,6 +373,14 @@ void DLClientAuthService::handleAuthReply(QNetworkReply* reply, const QString& e
                              << "operation=" + operation
                              << "request_id=" + m_lastRequestId
                              << "has_user_id=1 has_token=1";
+    if (m_localAccountCheck) {
+        const QString error = m_localAccountCheck(session.userId);
+        if (!error.isEmpty()) {
+            setLastError(error);
+            emit authFailed(error);
+            return;
+        }
+    }
     registerAuthenticatedDevice(session);
 }
 

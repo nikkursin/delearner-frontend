@@ -37,7 +37,9 @@ private slots:
     void freshAuthenticatedInstallBootstrapsBeforeOpeningFreeCore_data();
     void freshAuthenticatedInstallBootstrapsBeforeOpeningFreeCore();
     void failedFreshBootstrapReturnsToRecoverableAuthenticationState();
-    void firstSignInAdoptsPopulatedLocalVocabularyBeforePullingRemoteState();
+    void mismatchedCachedSessionKeepsDatabaseLocked();
+    void partialRestoreRequiresDatabaseOwner_data();
+    void partialRestoreRequiresDatabaseOwner();
     void activeConnectedStartupPullsRemoteChangesWithoutPolling();
     void activeConnectedLocalMutationStartsQueuedSync();
     void resumeStartsOneSyncAfterInactiveStartup();
@@ -509,111 +511,145 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
     QVERIFY(!QFile::exists(deviceIdentityPath));
 }
 
-void TestAppStateAuthBootstrap::firstSignInAdoptsPopulatedLocalVocabularyBeforePullingRemoteState()
+void TestAppStateAuthBootstrap::mismatchedCachedSessionKeepsDatabaseLocked()
 {
-    constexpr auto groupId = "6c26e34c-c78f-4ccb-a25a-922b37293284";
-    constexpr auto wordId = "20d07f3d-5332-4808-9d25-ab7d0fa2232e";
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("owned.sqlite"));
+    DLAuthSessionStore store(path + QStringLiteral(".auth.json"));
+    const auto account = registeredSession();
+    QVERIFY(createExistingLocalDatabase(path));
+    QVERIFY(store.saveSuccessfulSession(account));
+    {
+        DLAppStateManager first;
+        first.setNetworkAvailable(false);
+        first.init(path);
+        QVERIFY(!first.createGroup(QStringLiteral("Private")).isEmpty());
+    }
+    auto second = account;
+    second.userId = QStringLiteral("630b91d2-8b48-47db-8910-7ee998b90221");
+    QVERIFY(store.saveSuccessfulSession(second));
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(path);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
+    QVERIFY(DLDatabaseManager::instance().databasePath().isEmpty());
+    QVERIFY(!manager.signOut());
+    QVERIFY(!store.load().has_value());
+    QVERIFY(QFileInfo::exists(path));
+}
 
+void TestAppStateAuthBootstrap::partialRestoreRequiresDatabaseOwner_data()
+{
+    QTest::addColumn<bool>("corrupt");
+    QTest::addColumn<bool>("legacy");
+    QTest::addColumn<bool>("ambiguous");
+    QTest::addColumn<bool>("mixed");
+    QTest::newRow("missing session") << false << false << false << false;
+    QTest::newRow("corrupt session") << true << false << false << false;
+    QTest::newRow("migrate 1.5 with pending work") << false << true << false << false;
+    QTest::newRow("unattributed legacy vocabulary") << true << true << true << false;
+    QTest::newRow("partially attributed legacy vocabulary") << false << true << true << true;
+}
+
+void TestAppStateAuthBootstrap::partialRestoreRequiresDatabaseOwner()
+{
+    QFETCH(bool, corrupt);
+    QFETCH(bool, legacy);
+    QFETCH(bool, ambiguous);
+    QFETCH(bool, mixed);
+    QTemporaryDir dir;
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
     const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+    const QString path = dir.filePath(QStringLiteral("restore.sqlite"));
+    const QString sidecar = path + QStringLiteral(".auth.json");
+    auto& db = DLDatabaseManager::instance();
+    const auto account = registeredSession();
+    QString groupId;
+    QVariantList pending;
 
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
-    QVERIFY2(createPopulatedPreAuthenticationDatabase(databasePath),
-             qPrintable(DLDatabaseManager::instance().lastError()));
+    if (ambiguous) {
+        QVERIFY(createPopulatedPreAuthenticationDatabase(path));
+    } else {
+        QVERIFY(createExistingLocalDatabase(path));
+        QVERIFY(DLAuthSessionStore(sidecar).saveSuccessfulSession(account));
+        DLAppStateManager original;
+        original.setNetworkAvailable(false);
+        original.init(path);
+        groupId = original.createGroup(QStringLiteral("Private group"));
+        QVERIFY(!groupId.isEmpty());
+        pending = db.selectRows(QStringLiteral("SELECT * FROM sync_outbox_events"));
+        QCOMPARE(pending.size(), 1);
+        QVERIFY(QFile::remove(sidecar));
+    }
+    if (legacy) {
+        QVERIFY(db.openDatabase(path));
+        if (mixed) {
+            db.setSyncContext(account.userId, account.deviceId);
+            QVERIFY(!db.insertGroup(QStringLiteral("Attributed edit")).isEmpty());
+            db.clearSyncContext();
+        }
+        QVERIFY(db.executeSql(QStringLiteral("DROP TABLE local_account")));
+        QVERIFY(db.executeSql(QStringLiteral("UPDATE schema_version SET minor=5 WHERE component='sqlite'")));
+        QVERIFY(db.executeSql(QStringLiteral("PRAGMA user_version=1005")));
+        db.closeDatabase();
+    }
+    if (corrupt) {
+        QFile broken(sidecar);
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        QVERIFY(broken.write("{broken") > 0);
+    }
 
     DLAppStateManager manager;
-    manager.init(databasePath, origin);
+    manager.setApplicationActive(false);
+    manager.init(path, origin);
     QVERIFY(manager.finishOnboarding());
-    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
-
-    manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
-
-    QTRY_VERIFY(server.hasPendingConnections());
-    std::unique_ptr<QTcpSocket> authSocket(server.nextPendingConnection());
-    QVERIFY(readHttpRequest(authSocket.get()).startsWith("POST /api/v1/auth/sign-in "));
-    writeJsonResponse(authSocket.get(), 200, QJsonObject{
-        { QStringLiteral("userId"), registeredSession().userId },
-        { QStringLiteral("sessionToken"), QStringLiteral("fresh-token") },
-        { QStringLiteral("tokenType"), QStringLiteral("Bearer") }
-    });
-
-    QTRY_VERIFY(server.hasPendingConnections());
-    std::unique_ptr<QTcpSocket> deviceSocket(server.nextPendingConnection());
-    const QByteArray deviceRequest = readHttpRequest(deviceSocket.get());
-    const QString requestedDeviceId = httpJsonBody(deviceRequest).value(QStringLiteral("deviceId")).toString();
-    writeJsonResponse(deviceSocket.get(), 201, QJsonObject{
-        { QStringLiteral("deviceId"), requestedDeviceId },
-        { QStringLiteral("displayName"), QStringLiteral("Laptop") }
-    });
-
-    QTRY_VERIFY(server.hasPendingConnections());
-    std::unique_ptr<QTcpSocket> uploadSocket(server.nextPendingConnection());
-    const QByteArray uploadRequest = readHttpRequest(uploadSocket.get());
-    QVERIFY2(uploadRequest.startsWith("POST /events "), uploadRequest.constData());
-    const QJsonArray events = httpJsonBody(uploadRequest).value(QStringLiteral("events")).toArray();
-    QCOMPARE(events.size(), 3);
-    QCOMPARE(events.at(0).toObject().value(QStringLiteral("entityType")).toString(), QStringLiteral("group"));
-    QCOMPARE(events.at(1).toObject().value(QStringLiteral("entityType")).toString(), QStringLiteral("word"));
-    QCOMPARE(events.at(2).toObject().value(QStringLiteral("entityType")).toString(), QStringLiteral("word_review_stats"));
-    const QJsonObject uploadedWord = events.at(1).toObject();
-    QCOMPARE(uploadedWord.value(QStringLiteral("entityId")).toString(), QString::fromLatin1(wordId));
-    QCOMPARE(uploadedWord.value(QStringLiteral("payload")).toObject()
-                 .value(QStringLiteral("group_ids")).toArray().at(0).toString(),
-             QString::fromLatin1(groupId));
-
-    QJsonArray accepted;
-    qint64 sequence = 1;
-    for (const QJsonValue& value : events) {
-        accepted.append(QJsonObject{
-            { QStringLiteral("eventId"), value.toObject().value(QStringLiteral("eventId")) },
-            { QStringLiteral("serverSequence"), sequence++ },
-            { QStringLiteral("replayed"), false },
-            { QStringLiteral("canonical"), QJsonObject{{QStringLiteral("accepted"), true}} }
+    auto authenticate = [&](const QString& userId) {
+        manager.signIn(QStringLiteral("test@example.com"), QStringLiteral("synthetic password"));
+        QTRY_VERIFY(server.hasPendingConnections());
+        std::unique_ptr<QTcpSocket> socket(server.nextPendingConnection());
+        QVERIFY(readHttpRequest(socket.get()).startsWith("POST /api/v1/auth/sign-in "));
+        writeJsonResponse(socket.get(), 200, QJsonObject{
+            { QStringLiteral("userId"), userId },
+            { QStringLiteral("sessionToken"), QStringLiteral("test-session") }
         });
+    };
+    authenticate(QStringLiteral("630b91d2-8b48-47db-8910-7ee998b90221"));
+    QTRY_VERIFY(!manager.authBusy());
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
+    QVERIFY(db.databasePath().isEmpty());
+    QVERIFY(manager.availableGroups().isEmpty());
+    QVERIFY(manager.createGroup(QStringLiteral("Denied")).isEmpty());
+    QVERIFY(!manager.exportDatabase(dir.filePath(QStringLiteral("denied.sqlite"))));
+    QVERIFY(!server.hasPendingConnections());
+
+    authenticate(account.userId);
+    if (ambiguous) {
+        QTRY_VERIFY(!manager.authBusy());
+        QVERIFY(!server.hasPendingConnections());
+        QVERIFY(db.databasePath().isEmpty());
+        QVERIFY(db.openDatabase(path));
+        QCOMPARE(db.selectInt(QStringLiteral("SELECT count(*) FROM words")), 1);
+        QCOMPARE(db.pendingSyncOutboxCount(), mixed ? 1 : 0);
+        QCOMPARE(db.selectInt(QStringLiteral("SELECT count(*) FROM local_account")), 0);
+        return;
     }
-    writeJsonResponse(uploadSocket.get(), 200, QJsonObject{
-        { QStringLiteral("accepted"), accepted },
-        { QStringLiteral("rejected"), QJsonArray{} }
-    });
-
     QTRY_VERIFY(server.hasPendingConnections());
-    std::unique_ptr<QTcpSocket> pullSocket(server.nextPendingConnection());
-    QVERIFY(readHttpRequest(pullSocket.get()).startsWith("GET /events?after=0 "));
-    QJsonObject remoteWord = uploadedWord.value(QStringLiteral("payload")).toObject();
-    remoteWord.insert(QStringLiteral("native_translation"), QStringLiteral("remote journey"));
-    remoteWord.insert(QStringLiteral("normalized_native_translation"), QStringLiteral("remote journey"));
-    remoteWord.insert(QStringLiteral("updated_at"), QStringLiteral("2026-01-02T12:00:00Z"));
-    writeJsonResponse(pullSocket.get(), 200, QJsonObject{
-        { QStringLiteral("events"), QJsonArray{QJsonObject{
-            { QStringLiteral("serverSequence"), 4 },
-            { QStringLiteral("eventId"), QStringLiteral("661755e1-414c-4407-b7f5-02e51310d41f") },
-            { QStringLiteral("deviceId"), requestedDeviceId },
-            { QStringLiteral("entityType"), QStringLiteral("word") },
-            { QStringLiteral("entityId"), QString::fromLatin1(wordId) },
-            { QStringLiteral("operation"), QStringLiteral("update") },
-            { QStringLiteral("payload"), remoteWord }
-        }} },
-        { QStringLiteral("nextSequence"), 4 },
-        { QStringLiteral("hasMore"), false },
-        { QStringLiteral("cursorGapDetected"), false },
-        { QStringLiteral("firstAvailableSequence"), 1 }
+    std::unique_ptr<QTcpSocket> device(server.nextPendingConnection());
+    const QByteArray request = readHttpRequest(device.get());
+    QVERIFY(request.startsWith("POST /api/v1/devices/register "));
+    writeJsonResponse(device.get(), 201, QJsonObject{
+        {QStringLiteral("deviceId"), httpJsonBody(request).value(QStringLiteral("deviceId"))}
     });
-
-    QTRY_VERIFY(server.hasPendingConnections());
-    std::unique_ptr<QTcpSocket> cursorSocket(server.nextPendingConnection());
-    QVERIFY(readHttpRequest(cursorSocket.get()).startsWith("POST /events/cursor "));
-    writeJsonResponse(cursorSocket.get(), 200, QJsonObject{});
-
-    QTRY_COMPARE(DLDatabaseManager::instance().remoteCursor(), qint64(4));
-    QCOMPARE(DLDatabaseManager::instance().selectInt(QStringLiteral("SELECT COUNT(*) FROM sync_outbox_events;")), 0);
-    QCOMPARE(DLDatabaseManager::instance().fetchWordById(QString::fromLatin1(wordId))
-                 .value(QStringLiteral("native_translation")).toString(),
-             QStringLiteral("remote journey"));
-    QCOMPARE(manager.authState(), QStringLiteral("authenticated_session"));
-    QVERIFY(manager.lastError().isEmpty());
+    QTRY_COMPARE(manager.currentScreen(), DLAppStateManager::HomePage);
+    QCOMPARE(db.selectRows(QStringLiteral("SELECT * FROM sync_outbox_events")), pending);
+    QCOMPARE(db.selectOneRow(QStringLiteral("SELECT user_id FROM local_account")).value("user_id").toString(), account.userId);
+    DLAppStateManager offline;
+    offline.setNetworkAvailable(false);
+    offline.init(path);
+    QCOMPARE(offline.currentScreen(), DLAppStateManager::HomePage);
+    QCOMPARE(db.fetchGroupById(groupId).value("name").toString(), QStringLiteral("Private group"));
+    QCOMPARE(db.selectRows(QStringLiteral("SELECT * FROM sync_outbox_events")), pending);
 }
 
 void TestAppStateAuthBootstrap::activeConnectedStartupPullsRemoteChangesWithoutPolling()
@@ -1481,6 +1517,24 @@ void TestAppStateAuthBootstrap::internalImportRejectsMissingAndSameDatabaseWitho
     QVERIFY(!manager.exportDatabase(QString()));
     QVERIFY(!manager.lastError().isEmpty());
     QCOMPARE(internalDatabaseSnapshot(), expected);
+    const QString foreignPath = dir.filePath(QStringLiteral("other.sqlite"));
+    auto other = registeredSession();
+    other.userId = QStringLiteral("630b91d2-8b48-47db-8910-7ee998b90221");
+    {
+        const QString seedPath = dir.filePath(QStringLiteral("seed.sqlite"));
+        QVERIFY(createExistingLocalDatabase(seedPath));
+        QVERIFY(DLAuthSessionStore(seedPath + QStringLiteral(".auth.json")).saveSuccessfulSession(other));
+        DLAppStateManager second;
+        second.setNetworkAvailable(false);
+        second.init(seedPath);
+        QVERIFY(!second.createGroup(QStringLiteral("Second account")).isEmpty());
+        QVERIFY(second.exportDatabase(foreignPath));
+    }
+    manager.init(databasePath);
+    QVERIFY(!manager.importDatabaseReplace(foreignPath));
+    QVERIFY(!manager.importDatabaseMerge(foreignPath));
+    QCOMPARE(manager.groupCount(), 1);
+    QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 1);
 }
 
 void TestAppStateAuthBootstrap::groupEditorPersistsMetadataAndPreservesWordsOnDelete()

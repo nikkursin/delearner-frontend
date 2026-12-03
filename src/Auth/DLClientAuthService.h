@@ -1,6 +1,7 @@
 #ifndef DLCLIENTAUTHSERVICE_H
 #define DLCLIENTAUTHSERVICE_H
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -53,6 +54,8 @@ public:
     bool canUseFreeCoreOffline() const;
     std::optional<DLAuthSession> currentSession() const;
     bool clearSavedSession();
+    bool clearSessionSidecar() { return m_store.clearAll(); }
+    void setLocalAccountCheck(std::function<QString(const QString&)> check) { m_localAccountCheck = std::move(check); }
 
     StartupState startupState(bool networkAvailable) const;
 
@@ -82,6 +85,7 @@ private:
     void resetNetworkDiagnostics();
     void captureNetworkDiagnostics(QNetworkReply* reply, const QByteArray& body);
 
+    std::function<QString(const QString&)> m_localAccountCheck;
     DLAuthSessionStore m_store;
     DLDeviceIdentityStore m_deviceIdentityStore;
     QUrl m_apiBaseUrl;

@@ -22,7 +22,7 @@
 
 namespace {
 constexpr int kSqliteSchemaMajor = 1;
-constexpr int kSqliteSchemaMinor = 5;
+constexpr int kSqliteSchemaMinor = 6;
 constexpr int kSqliteUserVersion = kSqliteSchemaMajor * 1000 + kSqliteSchemaMinor;
 
 QStringList argumentKeys(const QVariantMap& args)
@@ -310,6 +310,58 @@ bool DLDatabaseManager::openDatabase(const QString& databasePath)
     }
 
     return createTablesIfNeeded() && migrateSchemaIfNeeded() && createIndexesIfNeeded();
+}
+
+bool DLDatabaseManager::verifyOrBindAccount(const QString& userId)
+{
+    return transaction([&](QSqlDatabase& db, QString* error) {
+        *error = QStringLiteral("Local data is locked. Sign in to its original account or restore a verified account backup.");
+        if (QUuid(userId).isNull()) {
+            return false;
+        }
+        QSqlQuery owner(db);
+        if (!owner.exec(QStringLiteral("SELECT user_id FROM local_account WHERE id = 1"))) {
+            return false;
+        }
+        if (owner.next()) {
+            return owner.value(0).toString() == userId;
+        }
+
+        // A legacy store can contain unattributed vocabulary alongside an owned edit.
+        // Require independent owner evidence for each entity before binding the store.
+        QSqlQuery legacy(db);
+        legacy.prepare(QStringLiteral(R"(
+            WITH evidence(kind, entity, owner) AS (
+                SELECT entity_type, entity_id, json_extract(payload_json, '$.ownerUserId')
+                FROM sync_outbox_events
+                UNION ALL
+                SELECT entity_type, entity_id, json_extract(envelope_json, '$.context.authenticatedUserId')
+                FROM sync_outbox_events
+                UNION ALL
+                SELECT entity_type, entity_id, coalesce(
+                    json_extract(canonical_result_json, '$.state.ownerUserId'),
+                    json_extract(canonical_result_json, '$.tombstone.ownerUserId'))
+                FROM sync_acknowledged_event_diagnostics
+                UNION ALL
+                SELECT 'learning_day', sync_id, owner_user_id FROM learning_days
+            ), entities(kind, entity) AS (
+                SELECT 'word', sync_id FROM words UNION ALL
+                SELECT 'group', sync_id FROM groups UNION ALL
+                SELECT 'word_review_stats', word_sync_id FROM word_review_stats UNION ALL
+                SELECT 'app_setting', sync_id FROM account_learning_settings
+            )
+            SELECT NOT EXISTS(SELECT 1 FROM evidence WHERE owner IS NOT :user)
+                AND NOT EXISTS(SELECT kind, entity FROM entities
+                               EXCEPT SELECT kind, entity FROM evidence)
+                AND (EXISTS(SELECT 1 FROM evidence) OR NOT EXISTS(SELECT 1 FROM sync_pull_cursor))
+        )"));
+        legacy.bindValue(QStringLiteral(":user"), userId);
+        if (!legacy.exec() || !legacy.next() || !legacy.value(0).toBool()) {
+            return false;
+        }
+        return execMigrationSql(db, QStringLiteral("INSERT INTO local_account VALUES (1, :user)"),
+                                error, {{QStringLiteral(":user"), userId}});
+    });
 }
 
 void DLDatabaseManager::closeDatabase()
@@ -806,7 +858,12 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
             return false;
         }
 
-        if (!recordCurrentSqliteSchemaVersion(db, error)) {
+        if (!execMigrationSql(db, QStringLiteral(R"(
+            CREATE TABLE IF NOT EXISTS local_account (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                user_id TEXT NOT NULL
+            );
+        )"), error) || !recordCurrentSqliteSchemaVersion(db, error)) {
             return false;
         }
 
@@ -1071,147 +1128,6 @@ QString DLDatabaseManager::syncUserId() const
 {
     QMutexLocker locker(&m_mutex);
     return m_syncUserId;
-}
-
-bool DLDatabaseManager::stageExistingSyncableStateForInitialSync()
-{
-    if (!hasSyncContext()) {
-        setLastError(QStringLiteral("Initial local-state sync requires authenticated user and registered device context."));
-        return false;
-    }
-
-    return transaction([&](QSqlDatabase& db, QString* error) {
-        auto hasPendingEvent = [&](const QString& entityType, const QString& entityId, bool* pending) {
-            QSqlQuery query(db);
-            query.prepare(QStringLiteral(R"(
-                SELECT 1 FROM sync_outbox_events
-                WHERE entity_type = :entity_type AND entity_id = :entity_id
-                LIMIT 1;
-            )"));
-            query.bindValue(QStringLiteral(":entity_type"), entityType);
-            query.bindValue(QStringLiteral(":entity_id"), entityId);
-            if (!query.exec()) {
-                *error = query.lastError().text();
-                return false;
-            }
-            *pending = query.next();
-            return true;
-        };
-
-        auto rowMap = [](const QSqlQuery& query) {
-            QVariantMap row;
-            const QSqlRecord record = query.record();
-            for (int index = 0; index < record.count(); ++index) {
-                row.insert(record.fieldName(index), query.value(index));
-            }
-            return row;
-        };
-
-        QSqlQuery groups(db);
-        if (!groups.exec(QStringLiteral(R"(
-            SELECT id, sync_id, name, color_hex, icon_key, created_at, updated_at, deleted_at
-            FROM groups WHERE deleted_at IS NULL ORDER BY id;
-        )"))) {
-            *error = groups.lastError().text();
-            return false;
-        }
-        while (groups.next()) {
-            const DLWordGroup group = DLModelMappers::groupFromMap(rowMap(groups));
-            bool pending = false;
-            if (!hasPendingEvent(QStringLiteral("group"), group.syncId, &pending)) {
-                return false;
-            }
-            if (pending) {
-                continue;
-            }
-            DLSyncEventEnvelope event;
-            event.entityType = QStringLiteral("group");
-            event.entityId = group.syncId;
-            event.operation = QStringLiteral("create");
-            event.updatedAt = group.updatedAt;
-            event.payload = DLSyncEventSerializer::payloadForGroup(group, QString());
-            if (!recordSyncOutboxEvent(db, error, event)) {
-                return false;
-            }
-        }
-
-        QSqlQuery words(db);
-        if (!words.exec(QStringLiteral("SELECT %1 FROM %2 WHERE w.deleted_at IS NULL ORDER BY w.id;")
-                            .arg(DLWordRepository::wordSelectColumns(), DLWordRepository::wordFromClause()))) {
-            *error = words.lastError().text();
-            return false;
-        }
-        while (words.next()) {
-            const DLWord word = DLModelMappers::wordFromMap(rowMap(words));
-            bool pending = false;
-            if (!hasPendingEvent(QStringLiteral("word"), word.syncId, &pending)) {
-                return false;
-            }
-            if (!pending) {
-                DLSyncEventEnvelope event;
-                event.entityType = QStringLiteral("word");
-                event.entityId = word.syncId;
-                event.operation = QStringLiteral("create");
-                event.updatedAt = word.updatedAt;
-                event.payload = DLSyncEventSerializer::payloadForWord(word, QString());
-                if (!recordSyncOutboxEvent(db, error, event)) {
-                    return false;
-                }
-            }
-
-            if (word.reviewStats.updatedAt <= 0
-                || !hasPendingEvent(QStringLiteral("word_review_stats"), word.syncId, &pending)) {
-                if (word.reviewStats.updatedAt <= 0) {
-                    continue;
-                }
-                return false;
-            }
-            if (!pending) {
-                DLSyncEventEnvelope event;
-                event.entityType = QStringLiteral("word_review_stats");
-                event.entityId = word.syncId;
-                event.operation = QStringLiteral("create");
-                event.updatedAt = word.reviewStats.updatedAt;
-                event.payload = DLSyncEventSerializer::payloadForReviewStats(
-                    word.reviewStats, QString(), word.createdAt);
-                if (!recordSyncOutboxEvent(db, error, event)) {
-                    return false;
-                }
-            }
-        }
-
-        QSqlQuery settings(db);
-        if (!settings.exec(QStringLiteral(R"(
-            SELECT sync_id AS id, setting_key, setting_value, value_type,
-                   'account_learning' AS scope, created_at, updated_at
-            FROM account_learning_settings
-            WHERE deleted_at IS NULL ORDER BY setting_key;
-        )"))) {
-            *error = settings.lastError().text();
-            return false;
-        }
-        while (settings.next()) {
-            const QVariantMap setting = rowMap(settings);
-            const QString syncId = setting.value(QStringLiteral("id")).toString();
-            bool pending = false;
-            if (!hasPendingEvent(QStringLiteral("app_setting"), syncId, &pending)) {
-                return false;
-            }
-            if (pending) {
-                continue;
-            }
-            DLSyncEventEnvelope event;
-            event.entityType = QStringLiteral("app_setting");
-            event.entityId = syncId;
-            event.operation = QStringLiteral("create");
-            event.updatedAt = setting.value(QStringLiteral("updated_at"));
-            event.payload = DLSyncEventSerializer::payloadForAppSetting(setting, QString());
-            if (!recordSyncOutboxEvent(db, error, event)) {
-                return false;
-            }
-        }
-        return true;
-    });
 }
 
 int DLDatabaseManager::pendingSyncOutboxCount()

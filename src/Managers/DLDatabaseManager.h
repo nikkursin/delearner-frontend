@@ -32,6 +32,7 @@ public:
     DLDatabaseManager& operator=(const DLDatabaseManager& other) = delete;
 
     bool openDatabase(const QString& databasePath);
+    bool verifyOrBindAccount(const QString& userId);
     void closeDatabase();
 
     bool createTablesIfNeeded();
@@ -53,7 +54,6 @@ public:
     void clearSyncContext();
     bool hasSyncContext() const;
     QString syncUserId() const;
-    bool stageExistingSyncableStateForInitialSync();
     int pendingSyncOutboxCount();
     bool recordSyncOutboxEvent(QSqlDatabase& db, QString* error, DLSyncEventEnvelope event);
     bool recordSyncOutboxSendAttempt(const QString& eventId,

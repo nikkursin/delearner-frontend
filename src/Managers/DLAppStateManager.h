@@ -200,6 +200,7 @@ private:
     void setAuthBusy(bool authBusy);
     bool commitWordGroupMemberships(const QString& wordSyncId, const QStringList& groupSyncIds);
     bool openFreeCore();
+    bool requireOpenAccountDatabase();
     void enterFreeCoreAfterAuthenticatedStartup(bool requestInitialSync);
     bool startFreshInstallBootstrap();
     void discardFailedFreshInstallBootstrap();
@@ -221,7 +222,6 @@ private:
     bool m_syncRequestedDuringCycle = false;
     bool m_freshInstallBootstrapInProgress = false;
     bool m_freshInstallBootstrapCreatedDatabase = false;
-    bool m_adoptExistingLocalStateAfterAuthentication = false;
     bool m_recoveryInProgress = false;
     QUrl m_apiOrigin;
     std::unique_ptr<DLClientAuthService> m_authService;
