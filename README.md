@@ -3,6 +3,21 @@
 DELearner is a plain Qt 6 C++/QML application. The supported build path uses
 the official Qt Community Edition and standard Qt deployment tools.
 
+## API origin for desktop and mobile
+
+Before configuring a release build, set the CMake cache entry
+`DELEARNER_APPROVED_API_ORIGIN` to the operator-approved HTTPS origin. A fresh
+build directory also reads the environment variable of the same name. To
+change an existing build, pass `-DDELEARNER_APPROVED_API_ORIGIN=https://HOST`
+at configure time, substituting the approved host and optional port.
+Every non-Debug application configuration requires this setting.
+
+For local desktop development, configure Debug and explicitly set
+`DELEARNER_API_BASE_URL=http://127.0.0.1:8080` when launching the app.
+A physical device's loopback refers to the device itself. Use the approved
+HTTPS staging hostname for device testing. Release clients reject a runtime
+override that differs from the compiled HTTPS origin.
+
 ## Pinned toolchain
 
 Use these versions for reproducible builds:

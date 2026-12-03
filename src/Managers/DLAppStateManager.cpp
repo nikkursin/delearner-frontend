@@ -33,14 +33,20 @@ DLAppStateManager::~DLAppStateManager()
 
 void DLAppStateManager::init(const QString& databasePath)
 {
+    init(databasePath, DLClientAuthService::defaultApiBaseUrl());
+}
+
+void DLAppStateManager::init(const QString& databasePath, const QUrl& apiOrigin)
+{
+    m_apiOrigin = apiOrigin;
     m_databasePath = databasePath;
     qCInfo(dlApp) << "Initializing app state";
     qCInfo(dlAuth).noquote() << "authenticated_startup_initialized"
-                             << "api_origin=" + DLDiagnostics::sanitizedApiOrigin(DLClientAuthService::defaultApiBaseUrl())
+                             << "api_origin=" + DLDiagnostics::sanitizedApiOrigin(m_apiOrigin)
                              << "local_database_exists=" + QString::number(QFileInfo::exists(databasePath));
 
     const QString authSessionPath = QStringLiteral("%1.auth.json").arg(databasePath);
-    m_authService = std::make_unique<DLClientAuthService>(authSessionPath);
+    m_authService = std::make_unique<DLClientAuthService>(authSessionPath, m_apiOrigin);
     const bool hasLocalDatabase = QFileInfo::exists(m_databasePath);
     m_adoptExistingLocalStateAfterAuthentication =
         hasLocalDatabase && !m_authService->hasPriorSuccessfulAuthentication();
@@ -187,7 +193,7 @@ bool DLAppStateManager::openFreeCore()
     if (m_authService && m_authService->hasRegisteredDevice()) {
         m_syncCoordinator = std::make_unique<DLSyncCoordinator>(
             DLDatabaseManager::instance(),
-            DLClientAuthService::defaultApiBaseUrl(),
+            m_apiOrigin,
             this);
         connect(m_syncCoordinator.get(), &DLSyncCoordinator::syncInProgressChanged,
                 this, &DLAppStateManager::syncStatusChanged);

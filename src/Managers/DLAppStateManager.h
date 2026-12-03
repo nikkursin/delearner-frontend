@@ -2,6 +2,7 @@
 #define DLAPPSTATEMANAGER_H
 
 #include <QObject>
+#include <QUrl>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -57,6 +58,7 @@ public:
     ~DLAppStateManager();
 
     void init(const QString& databasePath);
+    void init(const QString& databasePath, const QUrl& apiOrigin);
 
     DLScreen currentScreen() const;
     QString lastError() const;
@@ -221,6 +223,7 @@ private:
     bool m_freshInstallBootstrapCreatedDatabase = false;
     bool m_adoptExistingLocalStateAfterAuthentication = false;
     bool m_recoveryInProgress = false;
+    QUrl m_apiOrigin;
     std::unique_ptr<DLClientAuthService> m_authService;
     std::unique_ptr<DLSyncCoordinator> m_syncCoordinator;
     std::unique_ptr<DLWordService> m_wordService;

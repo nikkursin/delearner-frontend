@@ -47,6 +47,7 @@ endif()
 option(DELEARNER_BUILD_APP "Build the plain-Qt application target." ON)
 
 set(DELEARNER_CORE_SOURCES
+    src/Auth/DLApiOrigin.cpp
     src/Auth/DLAuthSession.cpp
     src/Auth/DLAuthSession.h
     src/Auth/DLAuthSessionStore.cpp
@@ -118,6 +119,21 @@ target_include_directories(delearner_core
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Services
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Sync
 )
+set(DELEARNER_APPROVED_API_ORIGIN "$ENV{DELEARNER_APPROVED_API_ORIGIN}" CACHE STRING
+    "Approved release API origin (https://hostname with optional port)")
+if(NOT "${DELEARNER_APPROVED_API_ORIGIN}" STREQUAL "")
+    if(NOT DELEARNER_APPROVED_API_ORIGIN MATCHES
+            "^https://[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*(:([0-9]+))?/?$")
+        message(FATAL_ERROR "DELEARNER_APPROVED_API_ORIGIN must be an HTTPS origin")
+    elseif(CMAKE_MATCH_3 AND CMAKE_MATCH_3 GREATER 65535)
+        message(FATAL_ERROR "DELEARNER_APPROVED_API_ORIGIN port is out of range")
+    endif()
+elseif(DELEARNER_BUILD_APP AND NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+    message(FATAL_ERROR "Set DELEARNER_APPROVED_API_ORIGIN to build a non-Debug application")
+endif()
+target_compile_definitions(delearner_core PRIVATE
+    DELEARNER_APPROVED_API_ORIGIN="${DELEARNER_APPROVED_API_ORIGIN}"
+    $<$<CONFIG:Debug>:DELEARNER_DEBUG_ORIGIN>)
 target_link_libraries(delearner_core PUBLIC Qt6::Core Qt6::Network Qt6::Sql)
 
 if(DELEARNER_BUILD_APP)
@@ -130,6 +146,11 @@ if(DELEARNER_BUILD_APP)
         src/Services/DLDatabaseExportService.cpp
         src/Services/DLDatabaseExportService.h
     )
+
+    if(NOT DELEARNER_APPROVED_API_ORIGIN)
+        target_compile_definitions(delearner PRIVATE
+            $<$<NOT:$<CONFIG:Debug>>:DELEARNER_MISSING_RELEASE_ORIGIN>)
+    endif()
 
     if(IOS)
         target_sources(delearner PRIVATE

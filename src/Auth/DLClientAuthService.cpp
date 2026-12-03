@@ -13,16 +13,9 @@
 #include <utility>
 
 #include "Logging/DLLogging.h"
+#include "Auth/DLApiOrigin.h"
 
 namespace {
-QUrl resolvedUrl(QUrl baseUrl, const QString& path)
-{
-    if (!baseUrl.path().endsWith(QLatin1Char('/'))) {
-        baseUrl.setPath(baseUrl.path() + QLatin1Char('/'));
-    }
-    return baseUrl.resolved(QUrl(path.startsWith(QLatin1Char('/')) ? path.mid(1) : path));
-}
-
 QString normalizedUuid(const QString& value)
 {
     const QUuid uuid(value.trimmed());
@@ -46,12 +39,7 @@ DLClientAuthService::~DLClientAuthService() = default;
 
 QUrl DLClientAuthService::defaultApiBaseUrl()
 {
-    const QByteArray configured = qgetenv("DELEARNER_API_BASE_URL");
-    if (!configured.trimmed().isEmpty()) {
-        return QUrl(QString::fromUtf8(configured.trimmed()));
-    }
-
-    return QUrl(QStringLiteral("http://192.168.178.75:8080")); // TODO: Change it to the dynamic server handling on the open port
+    return DLApiOrigin::configured();
 }
 
 QString DLClientAuthService::stateName(StartupState state)
@@ -207,7 +195,12 @@ void DLClientAuthService::signOut()
         return;
     }
 
-    QNetworkRequest request(resolvedUrl(m_apiBaseUrl, QStringLiteral("/api/v1/auth/sign-out")));
+    QNetworkRequest request = DLApiOrigin::request(m_apiBaseUrl, QStringLiteral("/api/v1/auth/sign-out"));
+    if (!request.url().isValid()) {
+        setLastError(tr("The API origin is missing or unapproved."));
+        emit signOutFailed(m_lastError);
+        return;
+    }
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Authorization", session->authorizationHeader().toUtf8());
     const QString requestId = DLDiagnostics::attachRequestId(&request);
@@ -261,7 +254,12 @@ void DLClientAuthService::submitEmailPassword(const QString& path,
         body.insert(QStringLiteral("displayName"), displayName.trimmed());
     }
 
-    QNetworkRequest request(resolvedUrl(m_apiBaseUrl, path));
+    QNetworkRequest request = DLApiOrigin::request(m_apiBaseUrl, path);
+    if (!request.url().isValid()) {
+        setLastError(tr("The API origin is missing or unapproved."));
+        emit authFailed(m_lastError);
+        return;
+    }
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     const QString requestId = DLDiagnostics::attachRequestId(&request);
 
@@ -397,7 +395,12 @@ void DLClientAuthService::registerAuthenticatedDevice(const DLAuthSession& sessi
     body.insert(QStringLiteral("deviceId"), deviceId);
     body.insert(QStringLiteral("displayName"), defaultDeviceDisplayName());
 
-    QNetworkRequest request(resolvedUrl(m_apiBaseUrl, QStringLiteral("/api/v1/devices/register")));
+    QNetworkRequest request = DLApiOrigin::request(m_apiBaseUrl, QStringLiteral("/api/v1/devices/register"));
+    if (!request.url().isValid()) {
+        setLastError(tr("The API origin is missing or unapproved."));
+        emit authFailed(m_lastError);
+        return;
+    }
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Authorization", session.authorizationHeader().toUtf8());
     const QString requestId = DLDiagnostics::attachRequestId(&request);

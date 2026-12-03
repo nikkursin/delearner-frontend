@@ -1,3 +1,7 @@
+#ifdef DELEARNER_MISSING_RELEASE_ORIGIN
+#error "Configure DELEARNER_APPROVED_API_ORIGIN before building a release client"
+#endif
+
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 

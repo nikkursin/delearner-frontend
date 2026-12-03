@@ -241,3 +241,12 @@ if(DELEARNER_QMLTESTRUNNER AND NOT CMAKE_CROSSCOMPILING)
     set_tests_properties(TestResponsiveShellUi PROPERTIES
         ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic")
 endif()
+
+if(NOT CMAKE_CROSSCOMPILING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    qt_add_executable(TestApiTransport TestApiTransport.cpp)
+    target_link_libraries(TestApiTransport PRIVATE delearner_core)
+    add_test(NAME TestApiTransport COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/api_transport.py" $<TARGET_FILE:TestApiTransport>
+        $<$<CONFIG:Debug>:--debug>)
+endif()

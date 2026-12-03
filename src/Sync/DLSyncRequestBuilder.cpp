@@ -5,6 +5,7 @@
 #include <QNetworkRequest>
 
 #include "Logging/DLLogging.h"
+#include "Auth/DLApiOrigin.h"
 
 namespace {
 void setError(QString* error, const QString& message)
@@ -14,13 +15,6 @@ void setError(QString* error, const QString& message)
     }
 }
 
-QUrl resolvedUrl(QUrl baseUrl, const QString& path)
-{
-    if (!baseUrl.path().endsWith(QLatin1Char('/'))) {
-        baseUrl.setPath(baseUrl.path() + QLatin1Char('/'));
-    }
-    return baseUrl.resolved(QUrl(path.startsWith(QLatin1Char('/')) ? path.mid(1) : path));
-}
 }
 
 QNetworkRequest DLSyncRequestBuilder::jsonRequest(const QUrl& apiBaseUrl,
@@ -32,7 +26,11 @@ QNetworkRequest DLSyncRequestBuilder::jsonRequest(const QUrl& apiBaseUrl,
         return {};
     }
 
-    QNetworkRequest request(resolvedUrl(apiBaseUrl, path));
+    QNetworkRequest request = DLApiOrigin::request(apiBaseUrl, path);
+    if (!request.url().isValid()) {
+        setError(error, QStringLiteral("Invalid API origin or route."));
+        return {};
+    }
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Authorization", session.authorizationHeader().toUtf8());
     request.setRawHeader("X-DELearner-Sync-Contract", DLSyncEventSerializer::contractVersion().toUtf8());

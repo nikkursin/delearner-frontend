@@ -24,7 +24,8 @@ QByteArray readHttpRequest(QTcpSocket* socket)
 
     for (int attempt = 0; attempt < 100; ++attempt) {
         if (socket->bytesAvailable() == 0) {
-            socket->waitForReadyRead(20);
+            // The in-process client also needs this thread to dispatch network events.
+            QTest::qWait(20);
         }
         request.append(socket->readAll());
         headerEnd = request.indexOf("\r\n\r\n");

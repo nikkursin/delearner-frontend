@@ -27,8 +27,6 @@ private slots:
     void syncPresentation();
     void readableSignInFailure_data();
     void readableSignInFailure();
-    void init();
-    void cleanup();
 
     void homeRouteCanBeSelected();
     void freshInstallRoutesToOnboardingWithoutOpeningDatabase();
@@ -64,9 +62,6 @@ private slots:
     void internalExportMergeRetainsVocabularyRelationships();
     void internalImportRejectsMissingAndSameDatabaseWithoutChanges();
 
-private:
-    QByteArray m_previousApiBaseUrl;
-    bool m_hadPreviousApiBaseUrl = false;
 };
 
 namespace {
@@ -89,7 +84,8 @@ QByteArray readHttpRequest(QTcpSocket* socket)
 
     for (int attempt = 0; attempt < 100; ++attempt) {
         if (socket->bytesAvailable() == 0) {
-            socket->waitForReadyRead(20);
+            // The in-process client also needs this thread to dispatch network events.
+            QTest::qWait(20);
         }
         request.append(socket->readAll());
 
@@ -216,21 +212,6 @@ QJsonObject emptyBootstrapResponse(qint64 serverSequence)
     response.insert(QStringLiteral("state"), state);
     return response;
 }
-}
-
-void TestAppStateAuthBootstrap::init()
-{
-    m_hadPreviousApiBaseUrl = qEnvironmentVariableIsSet("DELEARNER_API_BASE_URL");
-    m_previousApiBaseUrl = qgetenv("DELEARNER_API_BASE_URL");
-}
-
-void TestAppStateAuthBootstrap::cleanup()
-{
-    if (m_hadPreviousApiBaseUrl) {
-        qputenv("DELEARNER_API_BASE_URL", m_previousApiBaseUrl);
-    } else {
-        qunsetenv("DELEARNER_API_BASE_URL");
-    }
 }
 
 void TestAppStateAuthBootstrap::homeRouteCanBeSelected()
@@ -399,14 +380,14 @@ void TestAppStateAuthBootstrap::freshAuthenticatedInstallBootstrapsBeforeOpening
     QFETCH(bool, registration);
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
 
     DLAppStateManager manager;
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
     QVERIFY(manager.finishOnboarding());
     QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
 
@@ -480,7 +461,7 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -489,7 +470,7 @@ void TestAppStateAuthBootstrap::failedFreshBootstrapReturnsToRecoverableAuthenti
     const QString deviceIdentityPath = authPath + QStringLiteral(".device.json");
 
     DLAppStateManager manager;
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
     QVERIFY(manager.finishOnboarding());
     manager.signIn(QStringLiteral("learner@example.com"), QStringLiteral("correct horse battery staple"));
 
@@ -535,7 +516,7 @@ void TestAppStateAuthBootstrap::firstSignInAdoptsPopulatedLocalVocabularyBeforeP
 
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -544,7 +525,7 @@ void TestAppStateAuthBootstrap::firstSignInAdoptsPopulatedLocalVocabularyBeforeP
              qPrintable(DLDatabaseManager::instance().lastError()));
 
     DLAppStateManager manager;
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
     QVERIFY(manager.finishOnboarding());
     QCOMPARE(manager.currentScreen(), DLAppStateManager::AuthPage);
 
@@ -639,7 +620,7 @@ void TestAppStateAuthBootstrap::activeConnectedStartupPullsRemoteChangesWithoutP
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -650,7 +631,7 @@ void TestAppStateAuthBootstrap::activeConnectedStartupPullsRemoteChangesWithoutP
     QVERIFY2(createExistingLocalDatabase(databasePath), qPrintable(DLDatabaseManager::instance().lastError()));
 
     DLAppStateManager manager;
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
 
     QTRY_VERIFY(server.hasPendingConnections());
     std::unique_ptr<QTcpSocket> pullSocket(server.nextPendingConnection());
@@ -666,7 +647,7 @@ void TestAppStateAuthBootstrap::activeConnectedLocalMutationStartsQueuedSync()
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -677,7 +658,7 @@ void TestAppStateAuthBootstrap::activeConnectedLocalMutationStartsQueuedSync()
     QVERIFY2(createExistingLocalDatabase(databasePath), qPrintable(DLDatabaseManager::instance().lastError()));
 
     DLAppStateManager manager;
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
 
     QTRY_VERIFY(server.hasPendingConnections());
     std::unique_ptr<QTcpSocket> startupPullSocket(server.nextPendingConnection());
@@ -717,7 +698,7 @@ void TestAppStateAuthBootstrap::resumeStartsOneSyncAfterInactiveStartup()
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -729,7 +710,7 @@ void TestAppStateAuthBootstrap::resumeStartsOneSyncAfterInactiveStartup()
 
     DLAppStateManager manager;
     manager.setApplicationActive(false);
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
 
     QVERIFY(!server.waitForNewConnection(100));
 
@@ -749,7 +730,7 @@ void TestAppStateAuthBootstrap::networkRestorationStartsOneSyncAfterOfflineStart
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -761,7 +742,7 @@ void TestAppStateAuthBootstrap::networkRestorationStartsOneSyncAfterOfflineStart
 
     DLAppStateManager manager;
     manager.setNetworkAvailable(false);
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
 
     QVERIFY(!server.waitForNewConnection(100));
 
@@ -781,7 +762,7 @@ void TestAppStateAuthBootstrap::overlappingResumeAndNetworkRestorationCoalesceOn
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -792,7 +773,7 @@ void TestAppStateAuthBootstrap::overlappingResumeAndNetworkRestorationCoalesceOn
     QVERIFY2(createExistingLocalDatabase(databasePath), qPrintable(DLDatabaseManager::instance().lastError()));
 
     DLAppStateManager manager;
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
 
     QTRY_VERIFY(server.hasPendingConnections());
     std::unique_ptr<QTcpSocket> firstPullSocket(server.nextPendingConnection());
@@ -823,7 +804,7 @@ void TestAppStateAuthBootstrap::manualDiagnosticSyncUsesExistingCoordinator()
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -834,7 +815,7 @@ void TestAppStateAuthBootstrap::manualDiagnosticSyncUsesExistingCoordinator()
     QVERIFY2(createExistingLocalDatabase(databasePath), qPrintable(DLDatabaseManager::instance().lastError()));
 
     DLAppStateManager manager;
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
 
     QTRY_VERIFY(server.hasPendingConnections());
     std::unique_ptr<QTcpSocket> startupPullSocket(server.nextPendingConnection());
@@ -857,7 +838,7 @@ void TestAppStateAuthBootstrap::offlineManualSyncDoesNotBypassNetworkRestoration
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -869,7 +850,7 @@ void TestAppStateAuthBootstrap::offlineManualSyncDoesNotBypassNetworkRestoration
 
     DLAppStateManager manager;
     manager.setNetworkAvailable(false);
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
 
     QVERIFY(!manager.requestManualSync());
     QCOMPARE(manager.lastError(), QStringLiteral("Sync is unavailable while offline, inactive or unauthenticated."));
@@ -890,7 +871,7 @@ void TestAppStateAuthBootstrap::repeatedManualDiagnosticTriggersCoalesceOneFollo
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -901,7 +882,7 @@ void TestAppStateAuthBootstrap::repeatedManualDiagnosticTriggersCoalesceOneFollo
     QVERIFY2(createExistingLocalDatabase(databasePath), qPrintable(DLDatabaseManager::instance().lastError()));
 
     DLAppStateManager manager;
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
 
     QTRY_VERIFY(server.hasPendingConnections());
     std::unique_ptr<QTcpSocket> firstPullSocket(server.nextPendingConnection());
@@ -947,7 +928,7 @@ void TestAppStateAuthBootstrap::syncPresentation()
     QFETCH(QString, message);
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
     QTemporaryDir dir;
     const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
     DLAuthSessionStore store(databasePath + QStringLiteral(".auth.json"));
@@ -955,7 +936,7 @@ void TestAppStateAuthBootstrap::syncPresentation()
     QVERIFY(createExistingLocalDatabase(databasePath));
     DLAppStateManager manager;
     manager.setNetworkAvailable(false);
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
     QCOMPARE(manager.syncStatus(), QStringLiteral("Offline — sync resumes when connected."));
     QVERIFY(manager.syncError().isEmpty());
     QVERIFY(!manager.syncBusy());
@@ -998,8 +979,7 @@ void TestAppStateAuthBootstrap::invalidSessionStopsRetriesAndResumesPreservedOut
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL",
-            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -1011,7 +991,7 @@ void TestAppStateAuthBootstrap::invalidSessionStopsRetriesAndResumesPreservedOut
 
     DLAppStateManager manager;
     manager.setNetworkAvailable(false);
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
     const QString groupId = manager.createGroup(QStringLiteral("Pending while session expires"));
     QVERIFY2(!groupId.isEmpty(), qPrintable(manager.lastError()));
     QCOMPARE(DLDatabaseManager::instance().selectInt(
@@ -1094,8 +1074,7 @@ void TestAppStateAuthBootstrap::differentAccountRecoveryIsRejectedBeforeDeviceRe
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL",
-            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
@@ -1105,7 +1084,7 @@ void TestAppStateAuthBootstrap::differentAccountRecoveryIsRejectedBeforeDeviceRe
     QVERIFY(createExistingLocalDatabase(databasePath));
 
     DLAppStateManager manager;
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
     QCOMPARE(manager.authState(), QStringLiteral("reauthentication_required"));
     const QString pendingGroup = manager.createGroup(QStringLiteral("Protected pending group"));
     QVERIFY(!pendingGroup.isEmpty());
@@ -1139,8 +1118,7 @@ void TestAppStateAuthBootstrap::pendingOutboxRefusesSignOutWithoutDeletingLocalS
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL",
-            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
@@ -1150,7 +1128,7 @@ void TestAppStateAuthBootstrap::pendingOutboxRefusesSignOutWithoutDeletingLocalS
 
     DLAppStateManager manager;
     manager.setNetworkAvailable(false);
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
     QVERIFY(!manager.createGroup(QStringLiteral("Unsynced group")).isEmpty());
     QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 1);
 
@@ -1198,8 +1176,7 @@ void TestAppStateAuthBootstrap::failedRemoteSignOutPreservesLocalAccount()
 
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL",
-            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
@@ -1210,7 +1187,7 @@ void TestAppStateAuthBootstrap::failedRemoteSignOutPreservesLocalAccount()
 
     DLAppStateManager manager;
     manager.setNetworkAvailable(false);
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
     QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral(R"(
         INSERT INTO groups (sync_id, name, color_hex, icon_key, created_at, updated_at)
         VALUES ('166d4f54-8a91-458b-9ac3-e76b91112de4', 'Preserved', '#3366CC', 'default', 1, 1);
@@ -1246,8 +1223,7 @@ void TestAppStateAuthBootstrap::safeSignOutClearsLocalAccountAndNextAccountBoots
 {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL",
-            QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
 
     QTemporaryDir dir;
     const QString databasePath = dir.filePath(QStringLiteral("delearner.sqlite"));
@@ -1259,7 +1235,7 @@ void TestAppStateAuthBootstrap::safeSignOutClearsLocalAccountAndNextAccountBoots
 
     DLAppStateManager manager;
     manager.setNetworkAvailable(false);
-    manager.init(databasePath);
+    manager.init(databasePath, origin);
     QVERIFY(DLDatabaseManager::instance().executeSql(QStringLiteral(R"(
         INSERT INTO groups (sync_id, name, color_hex, icon_key, created_at, updated_at)
         VALUES ('166d4f54-8a91-458b-9ac3-e76b91112de4', 'Account A only', '#3366CC', 'default', 1, 1);
@@ -1341,10 +1317,10 @@ void TestAppStateAuthBootstrap::readableSignInFailure()
     QFETCH(QString, message);
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    qputenv("DELEARNER_API_BASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
     QTemporaryDir dir;
     DLAppStateManager manager;
-    manager.init(dir.filePath(QStringLiteral("delearner.sqlite")));
+    manager.init(dir.filePath(QStringLiteral("delearner.sqlite")), origin);
     QVERIFY(manager.finishOnboarding());
     if (status == 409 || status == 400 || status == 500)
         manager.registerAccount(QStringLiteral("Ada Learner"),
