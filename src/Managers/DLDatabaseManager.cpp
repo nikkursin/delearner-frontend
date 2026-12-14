@@ -19,7 +19,7 @@
 
 namespace {
 constexpr int kSqliteSchemaMajor = 1;
-constexpr int kSqliteSchemaMinor = 0;
+constexpr int kSqliteSchemaMinor = 1;
 constexpr int kSqliteUserVersion = kSqliteSchemaMajor * 1000 + kSqliteSchemaMinor;
 
 QStringList argumentKeys(const QVariantMap& args)
@@ -343,7 +343,8 @@ bool DLDatabaseManager::createTablesIfNeeded()
                 name TEXT NOT NULL,
                 color_hex TEXT DEFAULT '#3366CC',
                 created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                deleted_at INTEGER
             );
         )"), {} },
         { QStringLiteral(R"(
@@ -406,6 +407,39 @@ bool DLDatabaseManager::createTablesIfNeeded()
                 superlative_form TEXT,
                 FOREIGN KEY(word_id) REFERENCES words(id) ON DELETE CASCADE
             );
+        )"), {} },
+        { QStringLiteral(R"(
+            CREATE TABLE IF NOT EXISTS sync_outbox_events (
+                event_id TEXT PRIMARY KEY,
+                contract_version TEXT NOT NULL,
+                device_id TEXT,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                operation TEXT NOT NULL CHECK(operation IN ('create', 'update', 'delete')),
+                updated_at INTEGER NOT NULL,
+                envelope_json TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                send_attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(send_attempt_count >= 0),
+                last_attempted_at INTEGER,
+                next_attempt_after INTEGER,
+                last_error TEXT
+            );
+        )"), {} },
+        { QStringLiteral(R"(
+            CREATE TABLE IF NOT EXISTS sync_acknowledged_event_diagnostics (
+                event_id TEXT PRIMARY KEY,
+                contract_version TEXT NOT NULL,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                operation TEXT NOT NULL CHECK(operation IN ('create', 'update', 'delete')),
+                updated_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                acknowledged_at INTEGER NOT NULL,
+                server_sequence INTEGER,
+                canonical_result_json TEXT,
+                diagnostic_json TEXT
+            );
         )"), {} }
     };
 
@@ -429,6 +463,42 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
             return false;
         }
 
+        if (!execMigrationSql(db, QStringLiteral(R"(
+            CREATE TABLE IF NOT EXISTS sync_outbox_events (
+                event_id TEXT PRIMARY KEY,
+                contract_version TEXT NOT NULL,
+                device_id TEXT,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                operation TEXT NOT NULL CHECK(operation IN ('create', 'update', 'delete')),
+                updated_at INTEGER NOT NULL,
+                envelope_json TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                send_attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(send_attempt_count >= 0),
+                last_attempted_at INTEGER,
+                next_attempt_after INTEGER,
+                last_error TEXT
+            );
+        )"), error)
+            || !execMigrationSql(db, QStringLiteral(R"(
+                CREATE TABLE IF NOT EXISTS sync_acknowledged_event_diagnostics (
+                    event_id TEXT PRIMARY KEY,
+                    contract_version TEXT NOT NULL,
+                    entity_type TEXT NOT NULL,
+                    entity_id TEXT NOT NULL,
+                    operation TEXT NOT NULL CHECK(operation IN ('create', 'update', 'delete')),
+                    updated_at INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    acknowledged_at INTEGER NOT NULL,
+                    server_sequence INTEGER,
+                    canonical_result_json TEXT,
+                    diagnostic_json TEXT
+                );
+            )"), error)) {
+            return false;
+        }
+
         const bool groupsHasUpdatedAt = tableHasColumn(db, QStringLiteral("groups"), QStringLiteral("updated_at"), error);
         if (!error->isEmpty()) {
             return false;
@@ -441,6 +511,18 @@ bool DLDatabaseManager::migrateSchemaIfNeeded()
                                      QStringLiteral("UPDATE groups SET updated_at = COALESCE(created_at, :now) WHERE updated_at IS NULL;"),
                                      error,
                                      {{ QStringLiteral(":now"), now }})) {
+                return false;
+            }
+        }
+
+        const bool groupsHasDeletedAt = tableHasColumn(db, QStringLiteral("groups"), QStringLiteral("deleted_at"), error);
+        if (!error->isEmpty()) {
+            return false;
+        }
+
+        if (!groupsHasDeletedAt) {
+            qCInfo(dlDb) << "Adding missing groups.deleted_at column";
+            if (!execMigrationSql(db, QStringLiteral("ALTER TABLE groups ADD COLUMN deleted_at INTEGER;"), error)) {
                 return false;
             }
         }
@@ -582,6 +664,7 @@ bool DLDatabaseManager::createIndexesIfNeeded()
     qCDebug(dlDb) << "Creating database indexes if needed";
     const QList<DLSqlCommand> commands = {
         { QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_sync_id ON groups(sync_id);"), {} },
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_groups_deleted_at ON groups(deleted_at);"), {} },
         { QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_words_sync_id ON words(sync_id);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_words_group_id ON words(group_id);"), {} },
         { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_words_group_sync_id ON words(group_sync_id);"), {} },
@@ -593,7 +676,12 @@ bool DLDatabaseManager::createIndexesIfNeeded()
             WHERE deleted_at IS NULL;
         )"), {} },
         { QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_word_review_stats_word_sync_id ON word_review_stats(word_sync_id);"), {} },
-        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_word_review_stats_due_at ON word_review_stats(due_at);"), {} }
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_word_review_stats_due_at ON word_review_stats(due_at);"), {} },
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sync_outbox_events_created_at ON sync_outbox_events(created_at);"), {} },
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sync_outbox_events_next_attempt_after ON sync_outbox_events(next_attempt_after);"), {} },
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sync_outbox_events_entity ON sync_outbox_events(entity_type, entity_id);"), {} },
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sync_acknowledged_event_diagnostics_acknowledged_at ON sync_acknowledged_event_diagnostics(acknowledged_at);"), {} },
+        { QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sync_acknowledged_event_diagnostics_entity ON sync_acknowledged_event_diagnostics(entity_type, entity_id);"), {} }
     };
 
     return executeSqlBatch(commands);
@@ -1000,14 +1088,14 @@ int DLDatabaseManager::getNounCount(const QString& groupSyncId)
     return DLQuizRepository(*this).getNounCount(groupSyncId);
 }
 
-bool DLDatabaseManager::incrementCorrectAnswer(int wordId)
+bool DLDatabaseManager::incrementCorrectAnswer(const QString& wordSyncId)
 {
-    return DLReviewStatsRepository(*this).incrementCorrectAnswer(wordId);
+    return DLReviewStatsRepository(*this).incrementCorrectAnswer(wordSyncId);
 }
 
-bool DLDatabaseManager::incrementWrongAnswer(int wordId)
+bool DLDatabaseManager::incrementWrongAnswer(const QString& wordSyncId)
 {
-    return DLReviewStatsRepository(*this).incrementWrongAnswer(wordId);
+    return DLReviewStatsRepository(*this).incrementWrongAnswer(wordSyncId);
 }
 
 QVariantMap DLDatabaseManager::getDatabaseStats()
