@@ -1,14 +1,30 @@
 #include "DLAuthSessionStore.h"
 
+#include "DLCredentialVault.h"
+
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QLockFile>
 #include <utility>
 
 namespace {
+QString credentialKey(const QString& path, const QString& userId)
+{
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    // Mobile app container prefixes may change across app updates.
+    const QString profile = QFileInfo(path).fileName();
+#else
+    const QString profile = QFileInfo(path).absoluteFilePath();
+#endif
+    return QString::fromLatin1(QCryptographicHash::hash(
+        profile.toUtf8() + '\0' + userId.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
 QString dateToString(const QDateTime& value)
 {
     return value.toUTC().toString(Qt::ISODateWithMs);
@@ -39,6 +55,19 @@ std::optional<DLAuthSession> DLAuthSessionStore::load() const
 {
     setLastError(QString());
 
+    if (!QFileInfo::exists(m_storagePath)) {
+        return std::nullopt;
+    }
+    QLockFile lock(m_storagePath + QStringLiteral(".lock"));
+    if (!lock.tryLock(100)) {
+        setLastError(QStringLiteral("Saved authentication session is busy."));
+        return std::nullopt;
+    }
+    return loadLocked();
+}
+
+std::optional<DLAuthSession> DLAuthSessionStore::loadLocked() const
+{
     QFile file(m_storagePath);
     if (!file.exists()) {
         return std::nullopt;
@@ -74,6 +103,19 @@ std::optional<DLAuthSession> DLAuthSessionStore::load() const
         return std::nullopt;
     }
 
+    if (!session.sessionToken.isEmpty()) {
+        // Commit the vault entry before replacing legacy JSON. Retrying after
+        // interruption uses the same key and never consumes the only copy.
+        if (!writeSession(session)) {
+            session.sessionToken.clear();
+        }
+    } else if (object.value(QStringLiteral("credentialStored")).toBool()) {
+        session.sessionToken = DLCredentialVault::read(credentialKey(m_storagePath, session.userId));
+        if (session.sessionToken.isEmpty()) {
+            setLastError(QStringLiteral("Could not read the saved credential from secure storage."));
+        }
+    }
+
     return session;
 }
 
@@ -94,12 +136,32 @@ bool DLAuthSessionStore::saveSuccessfulSession(const DLAuthSession& session)
         sessionToSave.lastAuthenticatedAtUtc = QDateTime::currentDateTimeUtc();
     }
 
+    if (!QDir().mkpath(QFileInfo(m_storagePath).absolutePath())) {
+        setLastError(QStringLiteral("Could not create authentication session directory."));
+        return false;
+    }
+    QLockFile lock(m_storagePath + QStringLiteral(".lock"));
+    if (!lock.tryLock(100)) {
+        setLastError(QStringLiteral("Saved authentication session is busy."));
+        return false;
+    }
     return writeSession(sessionToSave);
 }
 
 bool DLAuthSessionStore::clearSessionCredentialsPreservingOfflineAccess()
 {
-    const std::optional<DLAuthSession> current = load();
+    setLastError({});
+    if (!QFileInfo::exists(m_storagePath))
+        return true;
+    QLockFile lock(m_storagePath + QStringLiteral(".lock"));
+    if (!lock.tryLock(100)) {
+        setLastError(QStringLiteral("Saved authentication session is busy."));
+        return false;
+    }
+    const std::optional<DLAuthSession> current = loadLocked();
+    if (!m_lastError.isEmpty()) {
+        return false;
+    }
     if (!current.has_value()) {
         return true;
     }
@@ -120,30 +182,35 @@ bool DLAuthSessionStore::clearAll()
         return true;
     }
 
+    QLockFile lock(m_storagePath + QStringLiteral(".lock"));
+    if (!lock.tryLock(100)) {
+        setLastError(QStringLiteral("Saved authentication session is busy."));
+        return false;
+    }
+    const auto current = loadLocked();
+    if (!current
+        || !DLCredentialVault::remove(credentialKey(m_storagePath, current->userId))) {
+        setLastError(QStringLiteral("Could not clear the saved credential from secure storage."));
+        return false;
+    }
     if (!file.remove()) {
         setLastError(QStringLiteral("Could not clear saved authentication session."));
         return false;
     }
 
+    setLastError({});
     return true;
 }
 
-bool DLAuthSessionStore::writeSession(const DLAuthSession& session)
+bool DLAuthSessionStore::writeSession(const DLAuthSession& session) const
 {
     setLastError(QString());
-
-    const QFileInfo info(m_storagePath);
-    const QDir parentDir = info.absoluteDir();
-    if (!parentDir.exists() && !QDir().mkpath(parentDir.absolutePath())) {
-        setLastError(QStringLiteral("Could not create authentication session directory."));
-        return false;
-    }
 
     QJsonObject object;
     object.insert(QStringLiteral("userId"), session.userId);
     object.insert(QStringLiteral("email"), session.email);
     object.insert(QStringLiteral("accountDisplayName"), session.accountDisplayName);
-    object.insert(QStringLiteral("sessionToken"), session.sessionToken);
+    object.insert(QStringLiteral("credentialStored"), !session.sessionToken.isEmpty());
     object.insert(QStringLiteral("tokenType"), session.tokenType);
     object.insert(QStringLiteral("deviceId"), session.deviceId);
     object.insert(QStringLiteral("deviceDisplayName"), session.deviceDisplayName);
@@ -156,7 +223,19 @@ bool DLAuthSessionStore::writeSession(const DLAuthSession& session)
         return false;
     }
 
-    file.write(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    const QByteArray metadata = QJsonDocument(object).toJson(QJsonDocument::Compact);
+    if (file.write(metadata) != metadata.size()) {
+        setLastError(QStringLiteral("Could not write saved session metadata."));
+        return false;
+    }
+    const QString key = credentialKey(m_storagePath, session.userId);
+    const bool stored = session.sessionToken.isEmpty()
+        ? DLCredentialVault::remove(key)
+        : DLCredentialVault::store(key, session.sessionToken);
+    if (!stored) {
+        setLastError(QStringLiteral("Could not update secure credential storage."));
+        return false;
+    }
     if (!file.commit()) {
         setLastError(QStringLiteral("Could not commit authentication session."));
         return false;

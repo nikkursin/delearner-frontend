@@ -50,6 +50,7 @@ public:
     QString lastTechnicalError() const;
     bool hasPriorSuccessfulAuthentication() const;
     bool hasSessionCredentials() const;
+    bool credentialStorageFailed() const { return !m_store.lastError().isEmpty(); }
     bool hasRegisteredDevice() const;
     bool canUseFreeCoreOffline() const;
     std::optional<DLAuthSession> currentSession() const;

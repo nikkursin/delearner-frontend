@@ -21,7 +21,8 @@ public:
     bool clearAll();
 
 private:
-    bool writeSession(const DLAuthSession& session);
+    std::optional<DLAuthSession> loadLocked() const;
+    bool writeSession(const DLAuthSession& session) const;
     void setLastError(const QString& error) const;
 
     QString m_storagePath;

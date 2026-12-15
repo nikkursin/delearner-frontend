@@ -144,6 +144,14 @@ void DLAppStateManager::init(const QString& databasePath, const QUrl& apiOrigin)
     });
     connect(m_authService.get(), &DLClientAuthService::signOutSucceeded, this, [this]() {
         qCInfo(dlAuth) << "session_revocation_result" << "outcome=ready_for_local_cleanup";
+        // Edits can arrive while the HTTP request is in flight.
+        if (DLDatabaseManager::instance().pendingSyncOutboxCount() != 0) {
+            m_authService->recordOnlineSessionRejected();
+            setAuthState(QStringLiteral("reauthentication_required"));
+            setAuthBusy(false);
+            setLastError(tr("Sign in again and sync your saved changes before signing out."));
+            return;
+        }
         completeLocalSignOut();
     });
     connect(m_authService.get(), &DLClientAuthService::signOutFailed, this, [this](const QString& message) {
@@ -531,6 +539,11 @@ bool DLAppStateManager::signOut()
     setAuthBusy(true);
     qCInfo(dlAuth) << "sign_out_started" << "pending_count=0";
     if (!m_authService->hasSessionCredentials()) {
+        if (m_authService->credentialStorageFailed()) {
+            setAuthBusy(false);
+            setLastError(tr("Could not access the saved session. Unlock the device and try again."));
+            return false;
+        }
         qCInfo(dlAuth) << "session_revocation_skipped" << "reason=session_already_rejected";
         return completeLocalSignOut();
     }

@@ -18,6 +18,23 @@ A physical device's loopback refers to the device itself. Use the approved
 HTTPS staging hostname for device testing. Release clients reject a runtime
 override that differs from the compiled HTTPS origin.
 
+## Session credentials and backups
+
+A saved profile keeps the account and device identifiers needed for offline use
+in its authentication JSON. On first read of a legacy profile, the client stores
+the bearer using the platform vault before atomically replacing the JSON. If the
+vault is locked or the write fails, migration can retry on the next read. The
+existing owner can keep working offline. Sign-out preserves local work until it
+has a definitive server response and an empty outbox.
+
+On macOS and iOS, Security.framework protects the per-profile private key in
+Keychain. The encrypted bearer lives in a backup-excluded Application Support
+directory. The iOS private key is device-bound and available when unlocked.
+Android uses a non-exportable Android Keystore AES key and an authenticated
+ciphertext in the app's no-backup directory. Android app backup is disabled.
+Restoring account metadata alone requires signing in again to sync. Backups
+made by older app versions may still contain their legacy session file.
+
 ## Pinned toolchain
 
 Use these versions for reproducible builds:

@@ -33,8 +33,28 @@ foreach(test_name IN LISTS DELEARNER_TESTS)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
 
+foreach(test_name IN ITEMS TestAuthSessionStore TestDeviceIdentityAndSyncContext TestRegistrationValidator)
+    target_sources(${test_name} PRIVATE FakeCredentialVault.cpp)
+endforeach()
+
+if(APPLE OR ANDROID)
+    qt_add_executable(TestNativeCredentialVault TestNativeCredentialVault.cpp)
+    target_link_libraries(TestNativeCredentialVault PRIVATE delearner_core Qt6::Test Qt6::Gui)
+    if(ANDROID)
+        # Use Qt's test activity. Only the vault Java class belongs in this APK.
+        set(vault_java_path src/com/delearner/app/DLCredentialVault.java)
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/../android/${vault_java_path}"
+            "${CMAKE_CURRENT_BINARY_DIR}/vault-package/${vault_java_path}" COPYONLY)
+        set_target_properties(TestNativeCredentialVault PROPERTIES
+            QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/vault-package"
+            QT_ANDROID_PACKAGE_NAME "com.delearner.vaulttest.nativecheck")
+    endif()
+    add_test(NAME TestNativeCredentialVault COMMAND TestNativeCredentialVault)
+endif()
+
 qt_add_executable(TestAppStateAuthBootstrap
     TestAppStateAuthBootstrap.cpp
+    FakeCredentialVault.cpp
     ../src/Managers/DLAppStateManager.cpp
     ../src/Services/DLDatabaseExportService.cpp
     ../src/Services/DLDatabaseExportService.h

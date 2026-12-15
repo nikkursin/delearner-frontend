@@ -9,11 +9,15 @@
 #include "Auth/DLAuthSessionStore.h"
 #include "Auth/DLClientAuthService.h"
 
+void setTestVaultAvailable(bool);
+
 class TestAuthSessionStore : public QObject
 {
     Q_OBJECT
 
 private slots:
+    void cleanup() { setTestVaultAvailable(true); }
+    void migratesLegacyCredentialAfterVaultRecovery();
     void firstUseOfflineRequiresAuthentication();
     void successfulSessionPersistsOfflineAccess();
     void rejectedOnlineSessionPreservesOfflineFreeCore();
@@ -31,6 +35,45 @@ QString TestAuthSessionStore::fixturePath() const
 #else
     return QString();
 #endif
+}
+
+void TestAuthSessionStore::migratesLegacyCredentialAfterVaultRecovery()
+{
+    QTemporaryDir dir;
+    QFile metadata(dir.filePath("session.json"));
+    QVERIFY(metadata.open(QIODevice::WriteOnly));
+    const QByteArray legacy = R"({"userId":"owner","sessionToken":"fixture-bearer","priorSuccessfulAuthentication":true})";
+    QCOMPARE(metadata.write(legacy), legacy.size());
+    metadata.close();
+
+    DLAuthSessionStore store(metadata.fileName());
+    setTestVaultAvailable(false);
+    const auto offline = store.load();
+    QVERIFY(offline && offline->allowsOfflineFreeCore());
+    QVERIFY(!offline->hasSessionCredentials());
+    QVERIFY(!store.lastError().isEmpty());
+    QVERIFY(metadata.open(QIODevice::ReadOnly));
+    QCOMPARE(metadata.readAll(), legacy);
+    metadata.close();
+
+    setTestVaultAvailable(true);
+    const auto migrated = store.load();
+    QVERIFY(migrated);
+    QCOMPARE(migrated->sessionToken, "fixture-bearer");
+    QVERIFY(metadata.open(QIODevice::ReadOnly));
+    const auto bytes = metadata.readAll();
+    QVERIFY(!bytes.contains("sessionToken"));
+    QVERIFY(!bytes.contains("fixture-bearer"));
+    metadata.close();
+
+    setTestVaultAvailable(false);
+    const auto locked = store.load();
+    QVERIFY(locked && locked->allowsOfflineFreeCore());
+    QVERIFY(!locked->hasSessionCredentials());
+    QVERIFY(!store.lastError().isEmpty());
+    setTestVaultAvailable(true);
+    QCOMPARE(store.load()->sessionToken, "fixture-bearer");
+    QVERIFY(store.clearAll());
 }
 
 void TestAuthSessionStore::firstUseOfflineRequiresAuthentication()

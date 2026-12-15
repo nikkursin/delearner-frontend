@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QScopeGuard>
 
 #include <QFile>
 #include <QHostAddress>
@@ -17,6 +18,8 @@
 #include "Managers/DLDatabaseManager.h"
 #include "Repositories/DLWordRepository.h"
 #include "Repositories/DLReviewStatsRepository.h"
+
+void setTestVaultAvailable(bool);
 
 class TestAppStateAuthBootstrap : public QObject
 {
@@ -52,6 +55,8 @@ private slots:
     void differentAccountRecoveryIsRejectedBeforeDeviceRegistration();
     void pendingOutboxRefusesSignOutWithoutDeletingLocalState();
     void rejectedSessionWithoutPendingWorkSignsOutLocally();
+    void vaultFailurePreservesLocalAccount();
+    void pendingMutationDuringLogoutSurvivesRevocation();
     void failedRemoteSignOutPreservesLocalAccount_data();
     void failedRemoteSignOutPreservesLocalAccount();
     void safeSignOutClearsLocalAccountAndNextAccountBootstrapsIsolatedState();
@@ -947,7 +952,9 @@ void TestAppStateAuthBootstrap::syncPresentation_data()
     QTest::addColumn<QString>("message");
     QTest::newRow("network/server") << 503 << "unavailable"
         << "Could not sync. Your changes remain on this device.";
-    QTest::newRow("authentication") << 401 << "unauthorized"
+    QTest::newRow("unconfirmed authentication failure") << 401 << "unauthorized"
+        << "Sign in again to sync. Your changes remain on this device.";
+    QTest::newRow("authentication") << 401 << "invalid_session"
         << "Sign in again to sync. Your changes remain on this device.";
     QTest::newRow("revoked device") << 403 << "device_revoked"
         << "This device is no longer authorized to sync. Your changes remain on this device.";
@@ -993,7 +1000,7 @@ void TestAppStateAuthBootstrap::syncPresentation()
     manager.setNetworkAvailable(false);
     QCOMPARE(manager.syncError(), message);
     manager.setNetworkAvailable(true);
-    if (status == 401) {
+    if (code == QStringLiteral("invalid_session")) {
         QCOMPARE(manager.syncStatus(), QStringLiteral("Sign in to sync. Your changes remain on this device."));
         QCOMPARE(manager.authState(), QStringLiteral("reauthentication_required"));
         QVERIFY(!server.waitForNewConnection(100));
@@ -1199,9 +1206,59 @@ void TestAppStateAuthBootstrap::rejectedSessionWithoutPendingWorkSignsOutLocally
     QVERIFY(!QFile::exists(authPath));
 }
 
+void TestAppStateAuthBootstrap::vaultFailurePreservesLocalAccount()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath("account.sqlite");
+    DLAuthSessionStore store(path + ".auth.json");
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    QVERIFY(createExistingLocalDatabase(path));
+    setTestVaultAvailable(false);
+    const auto restoreVault = qScopeGuard([] { setTestVaultAvailable(true); });
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(path);
+    QCOMPARE(manager.currentScreen(), DLAppStateManager::HomePage);
+    QVERIFY(!manager.signOut());
+    QVERIFY(QFileInfo::exists(path));
+    QVERIFY(QFileInfo::exists(store.storagePath()));
+    QVERIFY(!manager.createGroup("Saved offline").isEmpty());
+    QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 1);
+    setTestVaultAvailable(true);
+    QCOMPARE(store.load()->sessionToken, "cached-token");
+}
+
+void TestAppStateAuthBootstrap::pendingMutationDuringLogoutSurvivesRevocation()
+{
+    QTemporaryDir dir;
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    const QString path = dir.filePath("account.sqlite");
+    DLAuthSessionStore store(path + ".auth.json");
+    QVERIFY(store.saveSuccessfulSession(registeredSession()));
+    QVERIFY(createExistingLocalDatabase(path));
+    DLAppStateManager manager;
+    manager.setNetworkAvailable(false);
+    manager.init(path, QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
+    QVERIFY(manager.signOut());
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> socket(server.nextPendingConnection());
+    QVERIFY(readHttpRequest(socket.get()).startsWith("POST /api/v1/auth/sign-out "));
+    QVERIFY(!manager.createGroup("Saved during logout").isEmpty());
+    writeJsonResponse(socket.get(), 200, QJsonObject{{"signedOut", true}});
+    QTRY_VERIFY(!manager.authBusy());
+    QCOMPARE(manager.authState(), "reauthentication_required");
+    QCOMPARE(DLDatabaseManager::instance().pendingSyncOutboxCount(), 1);
+    QVERIFY(QFileInfo::exists(path));
+    QVERIFY(store.load()->sessionToken.isEmpty());
+}
+
 void TestAppStateAuthBootstrap::failedRemoteSignOutPreservesLocalAccount_data()
 {
     QTest::addColumn<int>("statusCode");
+    QTest::newRow("malformed-success") << 200;
+    QTest::newRow("unconfirmed-unauthorized") << 401;
+    QTest::newRow("storage-failure") << 500;
     QTest::newRow("route-not-found") << 404;
     QTest::newRow("network-failure") << 0;
 }

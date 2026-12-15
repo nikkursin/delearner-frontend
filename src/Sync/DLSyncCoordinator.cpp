@@ -362,9 +362,10 @@ void DLSyncCoordinator::finishSync(bool success, const QString& error, const QSt
     emit syncFinished(success);
 }
 
-void DLSyncCoordinator::notifyIfSessionRejected(QNetworkReply* reply)
+void DLSyncCoordinator::notifyIfSessionRejected(QNetworkReply* reply, const QByteArray& body)
 {
-    if (reply && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401) {
+    if (reply && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401
+        && QJsonDocument::fromJson(body).object().value(QStringLiteral("error")).toString() == QStringLiteral("invalid_session")) {
         qCWarning(dlSync).noquote() << "sync_session_rejected"
                                     << "phase=" + m_phase
                                     << "request_id=" + DLDiagnostics::requestId(reply)
@@ -497,7 +498,7 @@ void DLSyncCoordinator::handlePushReply(QNetworkReply* reply, const QStringList&
         for (const QString& eventId : eventIds) {
             m_database.recordSyncOutboxSendAttempt(eventId, 0, error);
         }
-        notifyIfSessionRejected(reply);
+        notifyIfSessionRejected(reply, body);
         finishSync(false, error, syncFailurePresentation(reply, body));
         return;
     }
@@ -562,7 +563,7 @@ void DLSyncCoordinator::handleBootstrapReply(QNetworkReply* reply)
     const QByteArray body = reply->readAll();
     logRequestFinished(QStringLiteral("bootstrap"), reply, body);
     if (!httpSucceeded(reply)) {
-        notifyIfSessionRejected(reply);
+        notifyIfSessionRejected(reply, body);
         finishSync(false, networkReplyError(reply, body, QStringLiteral("Bootstrap state download failed.")), syncFailurePresentation(reply, body));
         return;
     }
@@ -652,7 +653,7 @@ void DLSyncCoordinator::handlePullReply(QNetworkReply* reply)
             requestBootstrap(true);
             return;
         }
-        notifyIfSessionRejected(reply);
+        notifyIfSessionRejected(reply, body);
         finishSync(false, networkReplyError(reply, body, QStringLiteral("Sync download failed.")), syncFailurePresentation(reply, body));
         return;
     }
@@ -725,7 +726,7 @@ void DLSyncCoordinator::handleCursorReply(QNetworkReply* reply)
     const QByteArray body = reply->readAll();
     logRequestFinished(QStringLiteral("cursor_ack"), reply, body);
     if (!httpSucceeded(reply)) {
-        notifyIfSessionRejected(reply);
+        notifyIfSessionRejected(reply, body);
         finishSync(false, networkReplyError(reply, body, QStringLiteral("Sync cursor acknowledgement failed.")), syncFailurePresentation(reply, body));
         return;
     }

@@ -108,6 +108,17 @@ qt_add_library(delearner_core STATIC
     ${DELEARNER_CORE_SOURCES}
 )
 
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(delearner_core PRIVATE src/Auth/DLCredentialVaultApple.mm)
+    set_source_files_properties(src/Auth/DLCredentialVaultApple.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(delearner_core PRIVATE "-framework Security" "-framework Foundation")
+elseif(ANDROID)
+    target_sources(delearner_core PRIVATE src/Auth/DLCredentialVaultAndroid.cpp)
+else()
+    target_sources(delearner_core PRIVATE src/Auth/DLCredentialVaultUnavailable.cpp)
+endif()
+
 target_include_directories(delearner_core
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src

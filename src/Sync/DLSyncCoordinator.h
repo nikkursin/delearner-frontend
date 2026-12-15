@@ -57,7 +57,7 @@ private:
     void handlePullReply(QNetworkReply* reply);
     void acknowledgeRemoteCursor(qint64 consumedSequence);
     void handleCursorReply(QNetworkReply* reply);
-    void notifyIfSessionRejected(QNetworkReply* reply);
+    void notifyIfSessionRejected(QNetworkReply* reply, const QByteArray& body);
 
     DLDatabaseManager& m_database;
     QUrl m_apiBaseUrl;

@@ -538,7 +538,10 @@ void DLClientAuthService::handleSignOutReply(QNetworkReply* reply)
                                                                ? QStringLiteral("none") : m_lastBackendErrorCode)
                                 << "duration_ms=" + QString::number(DLDiagnostics::requestDurationMs(reply));
 
-    if (reply->error() == QNetworkReply::NoError || m_lastHttpStatus == 401) {
+    const bool revoked = reply->error() == QNetworkReply::NoError && m_lastHttpStatus == 200
+        && QJsonDocument::fromJson(responseBody).object().value(QStringLiteral("signedOut")).toBool();
+    const bool alreadyInvalid = m_lastHttpStatus == 401 && m_lastBackendErrorCode == QStringLiteral("invalid_session");
+    if (revoked || alreadyInvalid) {
         setLastError(QString());
         qCInfo(dlAuth).noquote() << "session_revocation_result"
                                  << "request_id=" + m_lastRequestId
